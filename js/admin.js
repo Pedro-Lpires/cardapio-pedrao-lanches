@@ -6,7 +6,7 @@
 
 let vendasFirebase = [];
 let periodoAtualAdmin = "hoje";
-const firebaseConfig = {
+const firebaseConfig = globalThis.firebaseConfigPreview ?? {
   apiKey: "AIzaSyD2ZQbBk5zTlkwh91cQ3HF-ZBpXzFE3IQk",
   authDomain: "pedrao-lanches.firebaseapp.com",
   projectId: "pedrao-lanches",

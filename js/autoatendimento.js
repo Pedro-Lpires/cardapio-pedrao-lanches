@@ -7,7 +7,7 @@
 // FIREBASE
 // =====================================================
 
-const firebaseConfigAutoatendimento = {
+const firebaseConfigAutoatendimento = globalThis.firebaseConfigPreview ?? {
   apiKey: "AIzaSyD2ZQbBk5zTlkwh91cQ3HF-ZBpXzFE3IQk",
 
   authDomain: "pedrao-lanches.firebaseapp.com",

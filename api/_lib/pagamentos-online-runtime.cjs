@@ -7,6 +7,7 @@ const { criarPagBank } = require("./pagbank.cjs");
 function pagamentosOnlineConfigurados() {
   return (
     configurado() &&
+    (process.env.VERCEL_ENV !== "preview" || process.env.PAGBANK_AMBIENTE !== "producao") &&
     !!process.env.PAGBANK_TOKEN?.trim() &&
     ["sandbox", "producao"].includes(process.env.PAGBANK_AMBIENTE || "sandbox") &&
     (process.env.PAGBANK_AMBIENTE !== "producao" ||
