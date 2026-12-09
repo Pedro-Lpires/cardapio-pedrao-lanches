@@ -58,7 +58,7 @@ async function atenderFixture(req, res) {
     estaConfigurado: () => true,
     obterServico: () => ({ ...servico, origem: "http://" + req.headers.host }),
     acoes: mesa
-      ? ["estado", "iniciar", "retomar", "enviar", "vincular", "chamar"]
+      ? ["abrir", "estado", "iniciar", "retomar", "enviar", "vincular", "chamar"]
       : acesso
         ? ["perfil"]
         : [

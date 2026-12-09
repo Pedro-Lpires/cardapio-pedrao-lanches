@@ -32,7 +32,7 @@ const ctx = vm.createContext({
     createElement: () => ({}),
     addEventListener() {},
   },
-  window: { addEventListener() {} },
+  window: { addEventListener() {}, location: { href: "" } },
   setTimeout: (f) => {
     timers.set(++seq, f);
     return seq;
@@ -70,6 +70,18 @@ vm.runInContext(fs.readFileSync("js/pedidos-site-atendente.js", "utf8"), ctx);
   assert.equal(encerrados, 1);
   sucesso({ docs: [] });
   assert.equal(status.hidden, true);
+  falha(
+    Object.assign(Error("Missing or insufficient permissions."), { code: "permission-denied" }),
+  );
+  assert.match(status.children[0].textContent, /acesso não permite/);
+  assert.equal(status.children[1].textContent, "Entrar novamente");
+  assert.equal(timers.size, 0, "falta de permissão não inicia reconexões de rede");
+  status.children[1].onclick();
+  assert.equal(ctx.window.location.href, "atendente.html");
+  ctx.document.body = { classList: { contains: (v) => v === "ambiente-local-pagina-ui" } };
+  const leiturasAntesDoLocal = abertos;
+  await ctx.iniciarPedidosSiteUI();
+  assert.equal(abertos, leiturasAntesDoLocal, "prévia sem servidor não consulta pedidos privados");
   ctx.encerrarPedidosSiteUI();
   assert.equal(timers.size, 0, "Ao sair, cancela reconexão e virada do período");
   console.log(

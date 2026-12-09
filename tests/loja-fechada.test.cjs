@@ -34,6 +34,7 @@ const ref = (path) => ({
 const faixa = { setAttribute() {} };
 const ctx = vm.createContext({
   console,
+  setInterval: () => 1,
   lojaAberta: null,
   mostrarAvisoUI: (texto, personagem) => {
     avisos.push({ texto, personagem });
@@ -84,6 +85,7 @@ const ctx = vm.createContext({
     },
   },
 });
+vm.runInContext(fs.readFileSync("js/loja-regras.js", "utf8"), ctx);
 vm.runInContext(fs.readFileSync("js/loja-publica-ui.js", "utf8"), ctx);
 const operacao = fs.readFileSync("js/operacao.js", "utf8");
 vm.runInContext(

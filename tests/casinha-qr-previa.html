@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Rascunho da casinha · Pedrão Lanches</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      :root {
+        color-scheme: dark;
+        font-family: Arial, sans-serif;
+        background: #252021;
+        color: #f9f5f3;
+      }
+      body {
+        margin: 0;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+      }
+      button,
+      input,
+      select {
+        min-height: 44px;
+      }
+      button {
+        cursor: pointer;
+        color: inherit;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 2px solid #ff9d9d;
+        outline-offset: 2px;
+      }
+      .ensaio {
+        width: min(100%, 430px);
+        margin: auto;
+        padding: 12px 16px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .ensaio p {
+        margin: 0;
+        grid-column: 1 / -1;
+        color: #eee1df;
+        font-size: 0.85rem;
+      }
+      .ensaio select {
+        width: 100%;
+        padding: 0 6px;
+        background: #332a2b;
+        border: 1px solid #6c5557;
+        border-radius: 8px;
+      }
+      .tela {
+        position: relative;
+        margin: auto;
+        width: min(100%, 430px);
+        min-height: min(620px, calc(100dvh - 96px));
+        display: flex;
+        flex-direction: column;
+        background: #131313;
+        box-shadow: 0 6px 36px #0007;
+      }
+      .topo {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 16px;
+        border-bottom: 1px solid #2d2d2d;
+        font-weight: bold;
+      }
+      main {
+        padding: 12px 16px 24px;
+        flex: 1;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font:
+          700 1.65rem Georgia,
+          serif;
+      }
+      h2 {
+        font-size: 1.05rem;
+      }
+      .hero {
+        text-align: center;
+        margin: 0 0 14px;
+      }
+      .hero img {
+        display: block;
+        width: 88px;
+        height: 88px;
+        margin: 0 auto 6px;
+        object-fit: contain;
+      }
+      .hero p {
+        margin-top: 5px;
+        color: #ddd;
+      }
+      .grade {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .grade > button {
+        padding: 6px;
+      }
+      .grade:has(#conta[hidden]) {
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
+      }
+      .grade:has(#conta[hidden]) #chamar {
+        padding-inline: 18px;
+      }
+      #casa[data-modo="dinheiro"] #chamar {
+        border-color: #f33742;
+        border-radius: 12px;
+      }
+      .acao {
+        border: 1px solid #5c4b4c;
+        border-radius: 10px;
+        font-weight: bold;
+        padding: 8px 10px;
+        background: #231d1d;
+      }
+      .principal {
+        background: #d50016;
+        border-color: #f33742;
+        color: white;
+      }
+      .lista {
+        margin-top: 18px;
+        display: grid;
+        gap: 9px;
+      }
+      .cartao {
+        background: #202020;
+        border: 1px solid #383333;
+        border-radius: 12px;
+        padding: 12px;
+      }
+      .linha {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 7px;
+      }
+      .linha strong,
+      .status {
+        white-space: nowrap;
+      }
+      .status {
+        color: #a8edbe;
+        font-size: 0.8rem;
+      }
+      .status.aberto {
+        color: #ffce8e;
+      }
+      .vazio {
+        text-align: center;
+        color: #ddd;
+      }
+      .total {
+        border-top: 1px solid #454040;
+        margin-top: 10px;
+        padding-top: 10px;
+        font-weight: bold;
+      }
+      .base-fixa {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+      }
+      .tela:has(#carrinho:not([hidden])) main {
+        padding-bottom: 80px;
+      }
+      .carrinho-flutuante {
+        position: absolute;
+        bottom: calc(100% + 10px);
+        left: 50%;
+        transform: translateX(-50%);
+        min-height: 44px;
+        min-width: 176px;
+        padding: 6px 16px;
+        border: 2px solid #27ae60;
+        border-radius: 999px;
+        background: #2ecc71;
+        color: #10291a;
+        font-weight: bold;
+        box-shadow: 0 4px 12px #0006;
+        white-space: nowrap;
+      }
+      .rodape {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        background: #191515;
+        border-top: 1px solid #513a3e;
+        padding: 4px 10px max(4px, env(safe-area-inset-bottom));
+      }
+      .rodape button {
+        background: transparent;
+        border: 0;
+        border-radius: 8px;
+        font-weight: bold;
+        padding: 6px;
+      }
+      .rodape button[aria-pressed="true"] {
+        color: #ff9fa5;
+        background: #392226;
+      }
+      .rodape span {
+        margin-right: 4px;
+        font-size: 1.12rem;
+      }
+      dialog {
+        width: min(390px, calc(100% - 26px));
+        color: #faf5f5;
+        background: #1d1b1b;
+        border: 1px solid #645354;
+        border-radius: 15px;
+        padding: 14px;
+        max-height: calc(100dvh - 24px);
+      }
+      dialog::backdrop {
+        background: #000a;
+      }
+      .dialog-topo {
+        display: grid;
+        grid-template-columns: 68px minmax(0, 1fr) 68px;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .dialog-topo h2 {
+        grid-column: 2;
+        text-align: center;
+        font-size: 1rem;
+        line-height: 1.2;
+      }
+      .dialog-topo form {
+        grid-column: 3;
+        justify-self: end;
+      }
+      .fechar {
+        border: 1px solid #705157;
+        border-radius: 10px;
+        background: #332327;
+        min-width: 44px;
+        font-size: 1.35rem;
+      }
+      .pilha {
+        display: grid;
+        gap: 8px;
+      }
+      .cupom {
+        background: transparent;
+        border: 0;
+        color: #ffb4ba;
+        text-align: left;
+        text-decoration: underline;
+        padding: 0;
+      }
+      label {
+        display: block;
+        margin-top: 4px;
+      }
+      input {
+        min-width: 0;
+        width: 100%;
+        padding: 8px;
+        background: #272525;
+        color: #fff;
+        border: 1px solid #5b5353;
+        border-radius: 8px;
+      }
+      .msg {
+        margin-block: 4px;
+        font-size: 0.9rem;
+        color: #e8d7d6;
+        line-height: 1.35;
+      }
+      .saldo-mesa {
+        align-items: center;
+        border: 1px solid #574143;
+        border-radius: 12px;
+        background: #241a1b;
+        margin: 0 0 10px;
+        padding: 10px 12px;
+      }
+      .saldo-mesa strong {
+        font-size: 1.2rem;
+      }
+      .produto {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 74px;
+        gap: 10px;
+      }
+      .produto img {
+        width: 74px;
+        height: 74px;
+        object-fit: cover;
+        border-radius: 8px;
+      }
+      .produto .acao {
+        padding: 4px 9px;
+      }
+      .voltar {
+        grid-column: 1;
+        grid-row: 1;
+        background: #261b1d;
+        border: 1px solid #f33742;
+        border-radius: 10px;
+        color: #fff;
+        padding: 0 4px;
+        font-size: 0.84rem;
+        font-weight: bold;
+        white-space: nowrap;
+      }
+      .cupom {
+        width: fit-content;
+        min-height: 36px;
+        margin-top: 2px;
+      }
+      .area-cupom {
+        padding: 10px 12px;
+        border: 1px solid #45383a;
+        border-radius: 10px;
+        gap: 8px;
+      }
+      .area-cupom label {
+        margin: 0;
+        font-size: 0.9rem;
+      }
+      .area-cupom input {
+        width: min(100%, 235px);
+      }
+      .area-cupom .acao {
+        justify-self: start;
+        padding-inline: 10px;
+        margin-top: 2px;
+      }
+      .chamado {
+        color: #a8edbe;
+        margin: 0;
+        font-size: 0.92rem;
+      }
+    </style>
+  </head>
+  <body>
+    <section class="ensaio" aria-label="Cenário do rascunho">
+      <p>Rascunho interativo · pedidos e pagamentos fictícios</p>
+      <select id="modo" aria-label="Modo de pagamento">
+        <option value="opcional">Atendente ou online</option>
+        <option value="normal">Só atendente</option>
+        <option value="dinheiro">Online + dinheiro</option>
+        <option value="antecipado">Só online</option>
+      </select>
+      <select id="cenario" aria-label="Estado da mesa">
+        <option value="enviado">Com pedido</option>
+        <option value="vazio">Mesa vazia</option>
+      </select>
+    </section>
+    <div class="tela">
+      <header class="topo"><span>🍔 PEDRÃO LANCHES</span></header>
+      <main>
+        <section id="casa">
+          <header class="hero">
+            <img
+              src="../images/personagens-pedrao/ui/mago-tranquilo.webp"
+              width="88"
+              height="88"
+              alt=""
+            />
+            <h1>Mesa 2</h1>
+            <p id="cliente">Comanda de Marco</p>
+          </header>
+          <div id="total-mesa" class="linha saldo-mesa"></div>
+          <div class="grade">
+            <button class="acao" id="chamar">Chamar atendente</button>
+            <button class="acao principal" id="conta">Pedir a conta</button>
+          </div>
+          <div id="status-mesa" class="lista" hidden></div>
+          <section class="lista" aria-labelledby="titulo-enviados">
+            <h2 id="titulo-enviados">Pedidos enviados</h2>
+            <div id="pedidos" class="pilha"></div>
+          </section>
+        </section>
+        <section id="cardapio" hidden>
+          <h1>Cardápio</h1>
+          <div class="lista">
+            <div id="produtos" class="pilha"></div>
+          </div>
+        </section>
+      </main>
+      <footer class="base-fixa">
+        <button class="carrinho-flutuante" id="carrinho" type="button" hidden></button>
+        <nav class="rodape" aria-label="Autoatendimento">
+          <button
+            id="aba-cardapio"
+            type="button"
+            aria-pressed="false"
+            aria-label="Cardápio"
+            title="Cardápio"
+          >
+            <span aria-hidden="true">🍔</span>
+          </button>
+          <button
+            id="aba-casa"
+            type="button"
+            aria-pressed="true"
+            aria-label="Minha mesa"
+            title="Minha mesa"
+          >
+            <span aria-hidden="true">🏠</span>
+          </button>
+        </nav>
+      </footer>
+    </div>
+    <dialog id="janela" aria-labelledby="titulo-janela">
+      <header class="dialog-topo">
+        <button type="button" class="voltar" id="voltar-janela" hidden>← Voltar</button>
+        <h2 id="titulo-janela"></h2>
+        <form method="dialog"><button class="fechar" aria-label="Fechar">×</button></form>
+      </header>
+      <div id="corpo" class="pilha"></div>
+    </dialog>
+    <script>
+      const porId = (id) => document.getElementById(id);
+      const moeda = (valor) =>
+        (valor / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      const catalogo = [
+        {
+          nome: "Baguncinha",
+          preco: 2500,
+          imagem: "lanches/baguncinha.webp",
+          descricao: "Hambúrguer artesanal, salsicha, ovo e salada.",
+        },
+        {
+          nome: "X-Bagunça",
+          preco: 3000,
+          imagem: "lanches/x-bagunca.webp",
+          descricao: "Hambúrguer artesanal, bacon e calabresa.",
+        },
+        {
+          nome: "Baguncinha com Bacon",
+          preco: 2600,
+          imagem: "lanches/baguncinha-com-bacon.webp",
+          descricao: "Baguncinha artesanal com bacon.",
+        },
+        {
+          nome: "Batata Média",
+          preco: 2000,
+          imagem: "batatas/batata-frita-media-cortada.webp",
+          descricao: "Porção de 300 g.",
+        },
+        {
+          nome: "Coca (Lata)",
+          preco: 800,
+          imagem: "bebidas/coca-cola-lata.webp",
+          descricao: "Refrigerante em lata.",
+        },
+      ];
+      const modo = porId("modo");
+      const cenario = porId("cenario");
+      const janela = porId("janela");
+      const corpo = porId("corpo");
+      const antecipado = () => ["antecipado", "dinheiro"].includes(modo.value);
+      const soma = (lista) => lista.reduce((s, item) => s + item.valor, 0);
+      let pedidos = [];
+      let quantidades = new Map();
+      let compra = null;
+      let totalRecebido = 0;
+      function itensCarrinho() {
+        return [...quantidades].map(([id, quantidade]) => ({
+          nome: quantidade + " " + catalogo[id].nome,
+          valor: quantidade * catalogo[id].preco,
+        }));
+      }
+      function botao(rotulo, agir, principal = false) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = principal ? "acao principal" : "acao";
+        b.textContent = rotulo;
+        b.onclick = agir;
+        corpo.append(b);
+      }
+      function abrir(titulo, html = "", voltar = null) {
+        porId("titulo-janela").textContent = titulo;
+        corpo.innerHTML = html;
+        const b = porId("voltar-janela");
+        b.hidden = !voltar;
+        b.onclick = voltar;
+        if (!janela.open) janela.showModal();
+      }
+      function aba(casa) {
+        porId("casa").hidden = !casa;
+        porId("cardapio").hidden = casa;
+        porId("aba-casa").setAttribute("aria-pressed", casa);
+        porId("aba-cardapio").setAttribute("aria-pressed", !casa);
+        atualizarAtalhoCarrinho();
+      }
+      function atualizarAtalhoCarrinho() {
+        const total = soma(itensCarrinho());
+        const atalho = porId("carrinho");
+        atalho.hidden = porId("cardapio").hidden || !total;
+        atalho.textContent = "🛒 Total: " + moeda(total);
+        atalho.setAttribute("aria-label", "Abrir carrinho. Total: " + moeda(total));
+      }
+      function linhas(itens) {
+        return itens
+          .map(
+            (item) =>
+              '<div class="linha"><span>' +
+              item.nome +
+              "</span><strong>" +
+              moeda(item.valor) +
+              "</strong></div>",
+          )
+          .join("");
+      }
+      function atualizar() {
+        const saldo = soma(pedidos.filter((p) => !p.pago));
+        porId("casa").dataset.modo = modo.value;
+        porId("conta").hidden = !saldo || antecipado();
+        porId("cliente").textContent =
+          pedidos.length || compra?.balcao ? "Comanda de Marco" : "Marco";
+        porId("pedidos").innerHTML = pedidos.length
+          ? pedidos
+              .map(
+                (p, i) =>
+                  '<article class="cartao"><div class="linha"><strong>Pedido ' +
+                  (i + 1) +
+                  '</strong><span class="status ' +
+                  (p.pago ? "" : "aberto") +
+                  '">' +
+                  (p.pago ? "✓ Pago" : "Enviado à cozinha") +
+                  "</span></div>" +
+                  linhas(p.itens) +
+                  "</article>",
+              )
+              .join("")
+          : '<p class="cartao vazio">Nenhum item enviado ainda.</p>';
+        const faltaBalcao = compra?.balcao ? compra.total - compra.pago : 0;
+        porId("total-mesa").hidden = !pedidos.length && !faltaBalcao;
+        porId("total-mesa").innerHTML =
+          "<span>" +
+          (faltaBalcao ? "Falta pagar" : saldo ? "Em aberto" : "Total pago") +
+          "</span><strong>" +
+          moeda(faltaBalcao || saldo || totalRecebido) +
+          "</strong>";
+        const status = porId("status-mesa");
+        status.hidden = !faltaBalcao;
+        if (faltaBalcao) {
+          status.innerHTML =
+            '<button type="button" class="acao">Aguardando pagamento no balcão · Ver</button>';
+          status.querySelector("button").onclick = mostrarBalcao;
+        }
+        atualizarAtalhoCarrinho();
+      }
+      function reiniciar() {
+        const itens = [
+          { nome: "2 Baguncinhas", valor: 5000 },
+          { nome: "1 X-Bagunça", valor: 3000 },
+          { nome: "1 Batata Média", valor: 2000 },
+          { nome: "2 Coca (Lata)", valor: 1600 },
+        ];
+        pedidos =
+          cenario.value === "enviado" ? [{ itens, valor: soma(itens), pago: antecipado() }] : [];
+        quantidades = new Map();
+        compra = null;
+        totalRecebido = soma(pedidos.filter((p) => p.pago));
+        atualizar();
+        aba(true);
+      }
+      function confirmarChamado(titulo, mensagem) {
+        abrir(titulo, '<p class="chamado">' + mensagem + "</p>");
+        botao("Entendi", () => janela.close(), true);
+      }
+      function solicitarConta() {
+        confirmarChamado("Conta solicitada", "O atendente vai levar a conta até você.");
+      }
+      function escolherConta() {
+        if (modo.value === "normal") return solicitarConta();
+        abrir("Como deseja pagar?");
+        botao("Pagar com o atendente", solicitarConta);
+        if (modo.value === "opcional") {
+          botao(
+            "Pagar online",
+            () =>
+              iniciarPagamento(
+                pedidos.filter((p) => !p.pago).flatMap((p) => p.itens),
+                false,
+              ),
+            true,
+          );
+        }
+      }
+      function iniciarPagamento(itens, novo) {
+        compra ||= { itens, novo, subtotal: soma(itens), desconto: 0, pago: 0, balcao: false };
+        compra.fidelidade = compra.subtotal >= 1000 ? 1000 : 0;
+        resumo();
+      }
+      function resumo() {
+        const { subtotal, fidelidade, desconto, novo, pago } = compra;
+        compra.total = subtotal - fidelidade - desconto;
+        abrir(
+          "Conferir pagamento",
+          '<div class="linha"><span>Subtotal</span><strong>' +
+            moeda(subtotal) +
+            "</strong></div>" +
+            (fidelidade
+              ? '<div class="linha"><span>Fidelidade aplicada</span><strong>− ' +
+                moeda(fidelidade) +
+                "</strong></div>"
+              : "") +
+            (desconto
+              ? '<div class="linha"><span>Cupom aplicado</span><strong>− ' +
+                moeda(desconto) +
+                "</strong></div>"
+              : "") +
+            (!pago
+              ? '<button type="button" id="abrir-cupom" class="cupom" aria-expanded="false">Tem cupom?</button>' +
+                '<div id="area-cupom" class="pilha area-cupom" hidden><label for="codigo">Código do cupom</label>' +
+                '<input id="codigo" placeholder="Ex.: PEDRAO5" value="' +
+                (desconto ? "PEDRAO5" : "") +
+                '" />' +
+                '<button type="button" class="acao" id="aplicar">Aplicar cupom</button>' +
+                '<p class="msg" id="aviso-cupom" role="status">Código de teste: PEDRAO5</p></div>'
+              : '<div class="linha"><span>Já pago</span><strong>' +
+                moeda(pago) +
+                "</strong></div>") +
+            '<div class="linha total"><span>' +
+            (pago ? "Falta pagar" : "Total a pagar") +
+            "</span><strong>" +
+            moeda(compra.total - pago) +
+            "</strong></div>",
+          pago ? null : novo ? verCarrinho : escolherConta,
+        );
+        if (!pago) {
+          porId("abrir-cupom").onclick = (e) => {
+            const area = porId("area-cupom");
+            area.hidden = !area.hidden;
+            e.target.setAttribute("aria-expanded", !area.hidden);
+            if (!area.hidden) porId("codigo").focus();
+          };
+          porId("aplicar").onclick = () => {
+            if (porId("codigo").value.trim().toUpperCase() !== "PEDRAO5") {
+              porId("aviso-cupom").textContent = "Cupom inválido. Confira o código.";
+              return;
+            }
+            compra.desconto = Math.min(500, subtotal - fidelidade);
+            resumo();
+          };
+        }
+        botao(pago ? "Pagar saldo de uma vez" : "Pagar tudo junto", () => formas(false), true);
+        botao("Mais de uma forma", () => formas(true));
+      }
+      function formas(dividir, valorDigitado = "") {
+        const saldo = compra.total - compra.pago;
+        if (!saldo) return finalizar();
+        abrir(
+          dividir ? "Dividir pagamento" : "Escolher forma de pagamento",
+          '<div class="linha"><span>Falta pagar</span><strong>' +
+            moeda(saldo) +
+            "</strong></div>" +
+            (dividir
+              ? '<label for="parcela">Valor desta parte (R$)</label><input id="parcela" type="number" min="0.01" step="0.01" inputmode="decimal" />'
+              : "") +
+            '<p class="msg" id="aviso-forma" role="status"></p>',
+          resumo,
+        );
+        if (dividir) porId("parcela").value = valorDigitado;
+        for (const forma of ["Pix", "Crédito", "Débito"])
+          botao(forma, () => {
+            const valor = dividir ? porId("parcela").value : "";
+            const parte = dividir ? Math.round(Number(valor) * 100) : saldo;
+            if (!(parte > 0 && parte <= saldo)) {
+              porId("aviso-forma").textContent = "Informe um valor entre R$ 0,01 e o saldo.";
+              return;
+            }
+            abrir(
+              forma + " · simulação",
+              '<p class="msg">Valor desta parte: <strong>' + moeda(parte) + "</strong></p>",
+              () => formas(dividir, valor),
+            );
+            botao(
+              "Simular pagamento aprovado",
+              () => {
+                compra.pago += parte;
+                if (compra.total > compra.pago) formas(dividir);
+                else finalizar();
+              },
+              true,
+            );
+          });
+        if (modo.value === "dinheiro") {
+          botao(dividir ? "Pagar saldo no balcão" : "Dinheiro no balcão", () => {
+            abrir(
+              "Dinheiro no balcão",
+              '<p class="msg">Pague ' +
+                moeda(saldo) +
+                " no balcão. Informe <strong>Marco · Mesa 2</strong>.</p>",
+              () => formas(dividir),
+            );
+            botao(
+              "Vou pagar no balcão",
+              () => {
+                compra.balcao = true;
+                atualizar();
+                aba(true);
+                mostrarBalcao();
+              },
+              true,
+            );
+          });
+        }
+      }
+      function mostrarBalcao() {
+        abrir(
+          "Aguardando pagamento",
+          '<p class="msg">Pague <strong>' +
+            moeda(compra.total - compra.pago) +
+            "</strong> no balcão. Informe <strong>Marco · Mesa 2</strong>.</p>" +
+            '<p class="msg">Seu pedido vai para a cozinha após a confirmação no balcão.</p>',
+        );
+        botao("Entendi", () => janela.close(), true);
+        botao("Simular confirmação pela equipe", finalizar);
+      }
+      function finalizar() {
+        const { novo, itens, subtotal, total } = compra;
+        if (novo) {
+          pedidos.push({ itens, valor: subtotal, pago: true });
+          quantidades.clear();
+        } else {
+          pedidos.forEach((p) => (p.pago = true));
+        }
+        totalRecebido += total;
+        compra = null;
+        atualizar();
+        aba(true);
+        abrir(
+          "Pagamento confirmado",
+          '<p class="chamado">✓ ' +
+            moeda(total) +
+            " pagos" +
+            (novo ? " · pedido enviado à cozinha" : "") +
+            ".</p>",
+        );
+        botao("Ver minha mesa", () => janela.close(), true);
+      }
+      function verCarrinho() {
+        if (compra?.balcao) return mostrarBalcao();
+        const itens = itensCarrinho();
+        abrir(
+          "Seu carrinho",
+          itens.length
+            ? linhas(itens) +
+                '<div class="linha total"><span>Subtotal</span><strong>' +
+                moeda(soma(itens)) +
+                "</strong></div>"
+            : '<p class="msg">Seu carrinho está vazio.</p>',
+        );
+        if (itens.length)
+          botao(
+            antecipado() ? "Confirmar e pagar" : "Confirmar e enviar",
+            () => {
+              if (antecipado()) return iniciarPagamento(itens, true);
+              pedidos.push({ itens, valor: soma(itens), pago: false });
+              quantidades.clear();
+              compra = null;
+              janela.close();
+              atualizar();
+              aba(true);
+            },
+            true,
+          );
+      }
+      porId("produtos").innerHTML = catalogo
+        .map(
+          (p, id) =>
+            '<article class="cartao produto"><div><h2>' +
+            p.nome +
+            '</h2><p class="msg">' +
+            p.descricao +
+            '</p><div class="linha"><strong>' +
+            moeda(p.preco) +
+            '</strong><button type="button" class="acao" data-produto="' +
+            id +
+            '" aria-label="Adicionar ' +
+            p.nome +
+            '">Adicionar</button></div></div><img src="../images/' +
+            p.imagem +
+            '" alt="" loading="lazy" /></article>',
+        )
+        .join("");
+      porId("produtos").onclick = (e) => {
+        const botao = e.target.closest("[data-produto]");
+        if (!botao) return;
+        if (compra?.balcao) return mostrarBalcao();
+        if (compra?.pago) return resumo();
+        const id = Number(botao.dataset.produto);
+        quantidades.set(id, (quantidades.get(id) || 0) + 1);
+        compra = null;
+        atualizar();
+      };
+      porId("aba-casa").onclick = () => aba(true);
+      porId("aba-cardapio").onclick = () => aba(false);
+      porId("chamar").onclick = () => {
+        abrir("Deseja chamar o atendente?");
+        botao("Sim", () => confirmarChamado("Atendente chamado", "O atendente foi avisado."), true);
+        botao("Não", () => janela.close());
+      };
+      porId("conta").onclick = escolherConta;
+      porId("carrinho").onclick = verCarrinho;
+      modo.onchange = cenario.onchange = reiniciar;
+      reiniciar();
+    </script>
+  </body>
+</html>

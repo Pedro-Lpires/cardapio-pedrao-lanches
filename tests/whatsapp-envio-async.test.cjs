@@ -1,7 +1,7 @@
 const fs = require("node:fs"),
   vm = require("node:vm"),
   assert = require("node:assert/strict");
-function fixture({ bloqueado = false, pagamento = true } = {}) {
+function fixture({ bloqueado = false, pagamento = true, online = false } = {}) {
   let init,
     concluir,
     falhar,
@@ -28,6 +28,8 @@ function fixture({ bloqueado = false, pagamento = true } = {}) {
     },
   };
   const ctx = vm.createContext({
+    configLojaPublicaUI: {},
+    modoPagamentoLojaUI: () => (online ? "online_dinheiro" : "normal"),
     navigator: { userAgent: "Android" },
     document: {
       addEventListener: (n, f) => (init = f),
@@ -52,7 +54,7 @@ function fixture({ bloqueado = false, pagamento = true } = {}) {
           concluir = r;
           falhar = j;
         });
-        ctx.abrirMensagemWhatsPedidoUI("Entrega\nMensagem pronta");
+        if (!online) ctx.abrirMensagemWhatsPedidoUI("Entrega\nMensagem pronta");
       },
     },
   });
@@ -101,6 +103,12 @@ function fixture({ bloqueado = false, pagamento = true } = {}) {
   f = fixture({ pagamento: false });
   await f.ctx.window.confirmarEEnviar();
   assert.deepEqual(f.estado(), { envios: 0, ativos: 0, aberturas: 0, fechamentos: 0 });
+  f = fixture({ online: true });
+  const semAba = f.ctx.window.confirmarEEnviar();
+  assert.equal(f.estado().aberturas, 0, "pagamento online não abre about:blank do WhatsApp");
+  f.concluir();
+  await semAba;
+  assert.equal(f.estado().fechamentos, 0);
   console.log(
     "PASS: reserva durante toque, carregamento/deduplicação, mensagem pronta após await, popup bloqueado, falha libera tela e pagamento ausente não abre WhatsApp.",
   );

@@ -10,7 +10,13 @@ function mostrarAmbienteLocalUI(container, pagina) {
   const destino =
     pagina === "autoatendimento.html"
       ? pagina + location.search
-      : ["index.html", "atendente.html"].includes(pagina)
+      : [
+            "index.html",
+            "atendente.html",
+            "painel-atendente.html",
+            "cozinha.html",
+            "financeiro.html",
+          ].includes(pagina)
         ? pagina
         : "admin.html";
   const caixa = document.createElement("section");

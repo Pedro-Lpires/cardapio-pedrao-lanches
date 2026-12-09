@@ -1,0 +1,476 @@
+.pagamento-online-ui,
+.pagamento-online-ui form {
+  display: grid;
+  gap: 16px;
+}
+.pagamento-online-ui p {
+  margin: 0;
+  line-height: 1.55;
+}
+.pagamento-online-ui label {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.pagamento-online-ui .pagamento-online-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pagamento-online-check input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+}
+.pagamento-online-ui [hidden] {
+  display: none !important;
+}
+[data-pagamentos-pendentes][hidden] {
+  display: none !important;
+}
+.pagamento-online-resumo {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #555;
+  border-radius: 12px;
+  background: #252525;
+}
+.pagamento-online-sucesso {
+  padding: 18px;
+  border: 1px solid #3c9a63;
+  border-radius: 12px;
+  background: #143a26;
+  color: #d3ffe3;
+  line-height: 1.6;
+}
+.pagamento-online-teste {
+  padding: 12px;
+  border: 1px solid #c99738;
+  border-radius: 10px;
+  background: #382d18;
+  color: #ffe0a1;
+}
+.pagamento-online-ui button {
+  margin: 0;
+  min-height: 44px;
+}
+.pagamento-modos-titulo-ui {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pagamento-online-ui .pagamento-modos-ajuda-ui {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #777;
+  border-radius: 50%;
+  background: #303030;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+}
+.pagamento-online-ui .pagamento-modos-ajuda-ui:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.pagamento-online-ui [data-cobranca] a {
+  display: block;
+  padding: 16px;
+  background: #b60017;
+  border-radius: 10px;
+  color: #fff;
+  text-align: center;
+}
+.mesas-ocupacao-grade-ui {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mesas-ocupacao-grade-ui .mesa-livre-ui {
+  background: #90ee90;
+  color: #12231a;
+}
+.mesas-ocupacao-grade-ui .mesa-ocupada-ui {
+  background: #ff8080;
+  color: #321515;
+}
+
+/* Mantem as acoes do cliente separadas mesmo em telas estreitas. */
+#pagamento-antecipado-ui [data-controles] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+#pagamento-antecipado-ui .pagamento-online-check {
+  min-height: 48px;
+  padding: 11px 12px;
+  border: 1px solid #555;
+  border-radius: 10px;
+  background: #272727;
+  line-height: 1.35;
+  cursor: pointer;
+}
+#pagamento-antecipado-ui [data-pagar],
+#pagamento-antecipado-ui [data-balcao],
+#pagamento-antecipado-ui [data-conferir] {
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 14px;
+  white-space: normal;
+  line-height: 1.3;
+}
+#pagamento-antecipado-ui [data-balcao] {
+  border: 1px solid #777;
+  background: #303030;
+  color: #fff;
+}
+#pagamento-antecipado-ui [data-conferir] {
+  border: 1px solid #777;
+  background: transparent;
+  color: #fff;
+}
+#pagamento-antecipado-ui [data-cobranca]:empty {
+  display: none;
+}
+
+/* Cliente e QR usam a mesma hierarquia, espaçamento e aparência das ações. */
+.pagamento-cliente-ui {
+  gap: 18px;
+  text-align: left;
+}
+.pagamento-cliente-ui [data-opcoes-pagamento],
+.pagamento-formas-lista {
+  display: grid;
+  gap: 12px;
+}
+.pagamento-cliente-ui button,
+.pagamento-cliente-ui .pagamento-abrir-banco {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 14px;
+  margin: 0;
+  border: 1px solid #ed0018;
+  border-radius: 10px;
+  background: #e90016;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+.pagamento-cliente-ui button:disabled {
+  background: #333;
+  border-color: #555;
+  color: #aaa;
+  cursor: not-allowed;
+}
+#pagamento-antecipado-ui.pagamento-cliente-ui [data-conferir] {
+  background: #e90016;
+  border-color: #ed0018;
+}
+.pagamento-cliente-ui .pagamento-online-resumo > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.pagamento-cliente-ui .pagamento-saldo {
+  border-top: 1px solid #555;
+  padding-top: 12px;
+}
+.pagamento-cliente-ui .pagamento-online-resumo small {
+  line-height: 1.5;
+  color: #ffd68a;
+}
+.pagamento-boas-vindas {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #292020;
+  border: 1px solid #61343b;
+}
+.pagamento-boas-vindas img {
+  width: 76px;
+  height: 86px;
+  object-fit: contain;
+  flex: none;
+}
+.pagamento-boas-vindas strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 19px;
+}
+.pagamento-cliente-ui .pagamento-regra {
+  padding: 12px 14px;
+  border: 1px solid #555;
+  border-radius: 10px;
+  background: #222;
+}
+.pagamento-forma-linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(104px, 0.8fr);
+  align-items: end;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #555;
+  border-radius: 12px;
+  background: #252525;
+}
+.pagamento-forma-linha label {
+  font-weight: 600;
+}
+.pagamento-forma-linha input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 11px;
+  border-radius: 8px;
+  border: 1px solid #777;
+  background: #151515;
+  color: #fff;
+  font: inherit;
+}
+.pagamento-forma-linha small {
+  grid-column: 1 / -1;
+  color: #bcbcbc;
+}
+.pagamento-cliente-ui .pagamento-online-sucesso {
+  display: grid;
+  gap: 12px;
+  text-align: center;
+}
+.pagamento-online-sucesso img {
+  width: 100px;
+  height: 110px;
+  object-fit: contain;
+  margin: 0 auto;
+}
+.pagamento-itens-confirmados {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  background: #252525;
+  border: 1px solid #555;
+  border-radius: 12px;
+}
+#area-autoatendimento > .auto-pos-pedido:has([data-pagamento-mesa]),
+#area-autoatendimento > .auto-pos-pedido.pagamento-cliente-ui {
+  min-height: 0;
+  padding: 20px 16px 32px;
+  margin: 12px auto;
+  text-align: left;
+}
+#area-autoatendimento > .auto-pos-pedido > h2 {
+  margin: 0 0 20px;
+  font-size: 22px;
+}
+@media (max-width: 350px) {
+  .pagamento-forma-linha {
+    grid-template-columns: 1fr;
+  }
+}
+.pagamento-cliente-ui {
+  gap: 12px;
+}
+.pagamento-cliente-ui .pagamento-boas-vindas {
+  padding: 8px 12px;
+}
+.pagamento-cliente-ui .pagamento-boas-vindas img {
+  width: 52px;
+  height: 60px;
+}
+.pagamento-cliente-ui .pagamento-boas-vindas strong {
+  font-size: 17px;
+  margin: 0;
+}
+.pagamento-cliente-ui .pagamento-online-resumo {
+  padding: 12px 14px;
+  gap: 8px;
+}
+.pagamento-cliente-ui .pagamento-online-teste {
+  padding: 7px 10px;
+}
+.pagamento-cliente-ui .pagamento-total {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pagamento-cliente-ui .pagamento-total .pagamento-forma-linha {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.pagamento-cliente-ui [data-forma] {
+  min-height: 44px;
+  height: 44px;
+  padding: 6px 8px;
+  font-size: 14px;
+  line-height: 1.1;
+}
+.pagamento-cliente-ui .pagamento-dividir-opcao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.pagamento-cliente-ui .pagamento-dividir-opcao input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+}
+.pagamento-cliente-ui .pagamento-dividido {
+  gap: 9px;
+}
+.pagamento-cliente-ui .pagamento-dividido .pagamento-forma-linha {
+  padding: 10px;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 0.8fr);
+}
+.pagamento-cliente-ui .pagamento-dividido label {
+  font-size: 14px;
+  gap: 5px;
+}
+.pagamento-cliente-ui .pagamento-dividido input {
+  padding: 8px 10px;
+}
+.pagamento-cliente-ui .pagamento-acoes-compactas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+.pagamento-cliente-ui .pagamento-acoes-compactas button {
+  font-size: 14px;
+  min-height: 42px;
+  padding: 9px;
+}
+.pagamento-cobranca-resumo {
+  padding: 12px;
+  border: 1px solid #555;
+  border-radius: 10px;
+  background: #252525;
+}
+.pagamento-cobranca-resumo p {
+  font-size: 14px;
+  margin-top: 8px;
+}
+.pagamento-cliente-ui [data-erro-pagamento]:empty {
+  display: none;
+}
+.pagamento-escolha-modo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.pagamento-cliente-ui .pagamento-escolha-modo button {
+  min-height: 54px;
+  padding: 10px;
+  font-size: 14px;
+}
+.auto-pagamento-ativo-ui .auto-rodape-privacidade-ui {
+  display: none;
+}
+.auto-chamar-discreto.chamado-enviado,
+[data-chamar-atendente].chamado-enviado {
+  background: #177c42;
+  border-color: #43ac70;
+}
+.auto-confirmar-chamado {
+  padding: 22px;
+  padding-top: 30px !important;
+  max-width: 320px;
+  background: #202020;
+  color: #fff;
+  border: 1px solid #555;
+  border-radius: 14px;
+}
+.auto-confirmar-chamado::backdrop {
+  background: #0009;
+}
+.auto-confirmar-chamado .auto-confirmar-chamado-retrato {
+  display: block;
+  width: 140px;
+  height: 112px;
+  margin: 0 auto 12px;
+  overflow: hidden;
+}
+.auto-confirmar-chamado .auto-confirmar-chamado-mascote {
+  display: block;
+  width: 174px;
+  height: auto;
+  max-width: none;
+  margin: 0 0 0 -17px;
+}
+dialog:has(#formas-pagamento-cliente-ui) {
+  width: min(430px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  box-sizing: border-box;
+  overflow: auto;
+  background: #1b1b1b;
+  color: #fff;
+  border: 1px solid #555;
+  border-radius: 16px;
+}
+dialog:has(#formas-pagamento-cliente-ui)::backdrop {
+  background: #0009;
+}
+dialog:has(#formas-pagamento-cliente-ui) .suporte-admin-cabecalho {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #171717;
+  border-bottom: 1px solid #555;
+}
+dialog:has(#formas-pagamento-cliente-ui) .suporte-admin-cabecalho h3 {
+  flex: 1;
+  line-height: 1.35;
+  margin: 0;
+  font-size: 16px;
+  color: #fff;
+}
+#formas-pagamento-cliente-ui {
+  padding: 18px;
+}
+.auto-confirmar-chamado h3 {
+  margin: 0 0 20px;
+  line-height: 1.5;
+}
+.auto-confirmar-chamado > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.auto-confirmar-chamado button {
+  margin: 0;
+  min-height: 44px;
+}
+.auto-pagamento-cabecalho {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.auto-pagamento-cabecalho h2 {
+  margin: 0;
+}
+.auto-pagamento-cabecalho .auto-pagamento-voltar {
+  width: auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  margin: 0;
+}

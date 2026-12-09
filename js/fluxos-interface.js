@@ -314,6 +314,10 @@ function montarCheckoutUI() {
         return;
       }
     }
+    const online =
+      typeof configLojaPublicaUI !== "undefined" &&
+      modoPagamentoLojaUI(configLojaPublicaUI, "site") !== "normal";
+    if (online && dadosPedidoTemporario.tipo === "Retirada") return confirmarEEnviar();
     return dadosPedidoTemporario.tipo === "Local"
       ? enviarConsumoLocalUI()
       : abrirEtapaCheckoutUI("entrega");
@@ -353,7 +357,16 @@ function montarCheckoutUI() {
     const local = args[3] === "Local",
       anterior = etapa.hidden;
     revisao.classList.toggle("revisao-local", local);
-    continuar.textContent = local ? "Enviar para o WhatsApp" : "Continuar";
+    const online =
+      typeof configLojaPublicaUI !== "undefined" &&
+      modoPagamentoLojaUI(configLojaPublicaUI, "site") !== "normal";
+    continuar.textContent = local
+      ? "Enviar para o WhatsApp"
+      : online && args[3] === "Retirada"
+        ? "Seguir para pagamento"
+        : "Continuar";
+    etapa.querySelector("h2").textContent =
+      args[3] === "Entrega" ? "Entrega e pagamento" : "Pagamento";
     document.querySelectorAll("#detalhe-valores>*").forEach((e) => (e.hidden = false));
     if (local) {
       dadosPedidoTemporario = {

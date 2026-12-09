@@ -4,9 +4,16 @@ const {
   validarMinimoEntregaUI,
 } = require("../../js/regras-entrega.js");
 const crypto = require("node:crypto");
+const { comIndiceFinanceiroUI } = require("../../js/financeiro-indice.js");
+const {
+  estadoCanalLojaUI,
+  tipoPedidoDisponivelLojaUI,
+  modoPagamentoLojaUI,
+} = require("../../js/loja-regras.js");
 const { ErroRecuperacao } = require("./recuperacao-acesso.cjs");
 const { ORIGEM_ENTREGA } = require("./frete-rota.cjs");
 const { reconstruirItensPedido, moeda, texto } = require("./pedido-catalogo.cjs");
+const { recebimentosRevisados } = require("./pedido-revisao.cjs");
 const { competenciaRankMensalUI, nivelRankMensalUI } = require("../../js/rank-mensal.js");
 const { resolverCupomRankUI, calcularCupomRankUI } = require("../../js/cupons-rank.js");
 const { sincronizarRankClienteServidor } = require("./rank-cliente.cjs");
@@ -102,7 +109,7 @@ function diaPedido(em) {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date(em - 2 * 3600000));
+  }).formatToParts(new Date(em - 10 * 3600000));
   return ["year", "month", "day"].map((v) => partes.find((p) => p.type === v).value).join("-");
 }
 function criarServicoPedidoPublico({
@@ -188,7 +195,7 @@ function criarServicoPedidoPublico({
       .doc((entrega ? "contadorEntregas_" : "contadorPedidos_") + dia);
     if ((await ref.get()).exists) return 0;
     // Faz a transição sem repetir números dos pedidos já criados pelo site anterior.
-    const inicio = Date.parse(dia + "T06:00:00Z");
+    const inicio = Date.parse(dia + "T14:00:00Z");
     const [marcados, porData] = await Promise.all([
       db.collection("pedidos").where("diaOperacional", "==", dia).get(),
       db
@@ -210,57 +217,106 @@ function criarServicoPedidoPublico({
       0,
     );
   }
-  async function processar({ pedido: entrada, authorization, chave, gravar = false, origemRede }) {
+  async function processar({
+    pedido: entrada,
+    authorization,
+    chave,
+    gravar = false,
+    revisar = false,
+    origemRede,
+  }) {
     if (
       !entrada ||
       typeof entrada !== "object" ||
       !["Entrega", "Retirada", "Local"].includes(entrada.tipo)
     )
       throw new ErroRecuperacao(400, "Escolha o tipo de pedido.");
-    if (gravar && (typeof chave !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(chave)))
+    if (
+      (gravar || revisar) &&
+      (typeof chave !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(chave))
+    )
       throw new ErroRecuperacao(400, "Reabra a confirmação do pedido.");
     const pessoa = await identidade(authorization),
       em = agora();
     await consumirTentativa({ origemRede, clienteId: pessoa?.clienteId, gravar, em });
-    const assinatura = gravar ? assinaturaPedido(entrada) : null;
+    const assinatura = gravar || revisar ? assinaturaPedido(entrada) : null;
     const referencias = await referenciasCatalogo(entrada.itens),
       local = entrada.tipo === "Local";
     const codigo = texto(entrada.cupomDescontoCodigo, 60).toUpperCase();
     if (codigo && !/^[A-Z0-9_-]{1,60}$/.test(codigo))
       throw new ErroRecuperacao(400, "Código do cupom inválido.");
     const dia = diaPedido(em),
-      id = gravar ? "web_" + hash(chave) : null;
-    const iniciais = gravar
-      ? await Promise.all([
-          numerosExistentes(dia, false),
-          entrada.tipo === "Entrega" ? numerosExistentes(dia, true) : 0,
-        ])
-      : [0, 0];
+      id = gravar || revisar ? "web_" + hash(chave) : null;
+    const iniciais =
+      gravar && !revisar
+        ? await Promise.all([
+            numerosExistentes(dia, false),
+            entrada.tipo === "Entrega" ? numerosExistentes(dia, true) : 0,
+          ])
+        : [0, 0];
     const pr = id ? db.collection("pedidos").doc(id) : null;
     const cr = pessoa ? db.collection("clientes").doc(pessoa.clienteId) : null;
     return db.runTransaction(async (t) => {
+      let existente = null;
       if (pr) {
         const anterior = await t.get(pr);
         if (anterior.exists) {
           const p = anterior.data();
           if ((p.clienteAuthUid || null) !== (pessoa?.uid || null))
             throw new ErroRecuperacao(403, "Envio vinculado a outra sessão.");
-          if (p.assinaturaCheckout !== assinatura)
-            throw new ErroRecuperacao(
-              409,
-              "Esta confirmação já foi usada para outro pedido. Reabra o carrinho.",
-            );
-          return { pedido: p, repetido: true };
+          if (revisar) {
+            if (
+              !p.pagamentoAntecipado ||
+              p.cancelado ||
+              p.enviadoCozinhaEmMs ||
+              p.pagamentoConfirmado
+            )
+              throw new ErroRecuperacao(
+                409,
+                "Este pedido já foi enviado à cozinha ou encerrado. Faça um novo pedido.",
+              );
+            if (p.tipo !== entrada.tipo)
+              throw new ErroRecuperacao(
+                409,
+                "Mantenha o tipo do pedido pendente. Para trocar, apague o pedido ainda não pago.",
+              );
+            if ((p.cupomDescontoCodigo || "") !== codigo)
+              throw new ErroRecuperacao(
+                409,
+                "Mantenha o cupom reservado neste pedido. Para trocar o cupom, cancele o pedido ainda não pago.",
+              );
+            if (gravar && p.assinaturaCheckout === assinatura) return { pedido: p, repetido: true };
+            if (gravar && p.cobrancaPendenteId)
+              throw new ErroRecuperacao(
+                409,
+                "Encerre a cobrança anterior antes de atualizar os itens.",
+              );
+            existente = p;
+          } else {
+            if (p.assinaturaCheckout !== assinatura)
+              throw new ErroRecuperacao(
+                409,
+                "Esta confirmação já foi usada para outro pedido. Reabra o carrinho.",
+              );
+            return { pedido: p, repetido: true };
+          }
         }
+        if (revisar && !existente)
+          throw new ErroRecuperacao(404, "Pedido pendente não encontrado.");
       }
       const [loja, dadosCatalogo] = await Promise.all([
         t.get(db.collection("config").doc("loja")),
         Promise.all(referencias.map((r) => t.get(r))),
       ]);
-      if (loja.exists && loja.data().aberta === false)
+      if (!estadoCanalLojaUI(loja.exists ? loja.data() : {}, "site", agora()).aberta)
         throw new ErroRecuperacao(
           409,
           "A loja fechou antes da confirmação. Seu pedido não foi enviado.",
+        );
+      if (!tipoPedidoDisponivelLojaUI(loja.exists ? loja.data() : {}, entrada.tipo))
+        throw new ErroRecuperacao(
+          409,
+          "Este tipo de pedido está indisponível. Escolha outra modalidade no carrinho.",
         );
       const catalogo = (tipo) =>
         dadosCatalogo
@@ -272,8 +328,21 @@ function criarServicoPedidoPublico({
         catalogo("adicionais"),
         { local },
       );
-      const clienteDoc = cr ? await t.get(cr) : null,
-        cliente = clienteDoc?.exists ? clienteDoc.data() : null;
+      const clienteDoc = cr ? await t.get(cr) : null;
+      let cliente = clienteDoc?.exists ? clienteDoc.data() : null;
+      if (cliente && existente) {
+        cliente = { ...cliente };
+        if (existente.fidelidadeReserva?.status === "reservado")
+          cliente.bonusDisponivel =
+            (centavos(cliente.bonusDisponivel) + existente.fidelidadeReserva.centavos) / 100;
+        if (existente.creditoEntrega?.status === "reservado")
+          cliente.beneficiosEntrega = alterarSaldoBeneficioEntregaUI(
+            cliente,
+            existente.creditoEntrega.mes,
+            -existente.creditoEntrega.centavos,
+            0,
+          );
+      }
       if (pessoa && cliente?.authUid !== pessoa.uid)
         throw new ErroRecuperacao(403, "Não foi possível conferir a conta deste pedido.");
       const nome = texto(entrada.nome || cliente?.nome, 100) || (!gravar ? "Cliente" : "");
@@ -292,10 +361,18 @@ function criarServicoPedidoPublico({
         endereco = "";
       if (entrada.tipo === "Entrega") {
         const ponto = pontoEntrega(entrada);
-        km = rotasEntrega
-          ? rotasEntrega.conferir(ponto, entrada.cotacaoFrete, em)
-          : distanciaPedido(ponto);
-        taxa = centavos(taxaEntregaSegura(km, em));
+        const mesmoDestino =
+          existente?.localizacao &&
+          (() => {
+            const anterior = pontoPedido(existente.localizacao);
+            return anterior.latitude === ponto.latitude && anterior.longitude === ponto.longitude;
+          })();
+        km = mesmoDestino
+          ? existente.distanciaKm
+          : rotasEntrega
+            ? rotasEntrega.conferir(ponto, entrada.cotacaoFrete, em)
+            : distanciaPedido(ponto);
+        taxa = mesmoDestino ? centavos(existente.taxaEntrega) : centavos(taxaEntregaSegura(km, em));
         const destino = new URL("/localizacao.html", site);
         destino.searchParams.set("p", ponto.latitude + "," + ponto.longitude);
         localizacao = destino.href;
@@ -311,10 +388,16 @@ function criarServicoPedidoPublico({
         cupomRef = db.collection("cuponsDesconto").doc(codigo);
         const doc = await t.get(cupomRef);
         const c = doc.exists ? doc.data() : null;
+        if (c && existente && c.origemUso === pr.path) {
+          c.ativo = true;
+          c.usadoEm = null;
+        }
         if (cr) {
           vinculoRef = cr.collection("cupons").doc(codigo);
           const vinculo = await t.get(vinculoRef);
           vinculoCupom = vinculo.exists ? vinculo.data() : null;
+          if (vinculoCupom && existente && existente.cupomVinculoConsumido !== false)
+            vinculoCupom.usosRestantes = Number(vinculoCupom.usosRestantes) + 1;
         }
         if (
           !c ||
@@ -424,6 +507,10 @@ function criarServicoPedidoPublico({
         ...(beneficio.centavos ? { creditoEntregaMes: beneficio.mes } : {}),
         cupomDescontoCodigo: cupom ? codigo : "",
         cupomDescontoNome: cupom?.nome || "",
+        cupomDescontoTipo: cupom?.tipo || "",
+        cupomDescontoModo: cupom?.modo || "",
+        cupomDescontoValor: cupom?.valor ?? 0,
+        cupomVinculoConsumido: !!vinculoCupom,
         fidelidadeAtivaNoPedido: cliente?.fidelidadeAtiva === true,
         codigoCliente: cliente?.codigoAtivacao || "",
         data: new Date(em).toISOString(),
@@ -432,6 +519,16 @@ function criarServicoPedidoPublico({
         pagamentoConfirmado: false,
         valorPago: 0,
       };
+      const modo = modoPagamentoLojaUI(loja.exists ? loja.data() : {}, "site");
+      if (modo !== "normal")
+        Object.assign(pedido, {
+          pagamentoAntecipado: true,
+          canalPagamento: "site",
+          modoPagamento: modo,
+          aguardandoBalcao: false,
+          statusCozinha: "aguardando_pagamento",
+          recebimentosPedido: [],
+        });
       if (!gravar)
         return {
           pedido,
@@ -458,9 +555,9 @@ function criarServicoPedidoPublico({
         );
       const contadorRef = db.collection("config").doc("contadorPedidos_" + dia),
         entregaRef = db.collection("config").doc("contadorEntregas_" + dia);
-      const contador = await t.get(contadorRef),
-        contadorEntrega = entrada.tipo === "Entrega" ? await t.get(entregaRef) : null;
-      const anteriorNumero = contador.exists ? contador.data().ultimoNumero : iniciais[0];
+      const contador = !revisar ? await t.get(contadorRef) : null,
+        contadorEntrega = !revisar && entrada.tipo === "Entrega" ? await t.get(entregaRef) : null;
+      const anteriorNumero = contador?.exists ? contador.data().ultimoNumero : iniciais[0];
       const anteriorEntrega = contadorEntrega?.exists
         ? contadorEntrega.data().ultimoNumero
         : iniciais[1];
@@ -493,6 +590,10 @@ function criarServicoPedidoPublico({
           reservadoEm: em,
         };
       const patchCliente = {};
+      if (existente?.fidelidadeReserva?.status === "reservado")
+        patchCliente.bonusDisponivel = cliente.bonusDisponivel;
+      if (existente?.creditoEntrega?.status === "reservado")
+        patchCliente.beneficiosEntrega = cliente.beneficiosEntrega;
       if (descontoFidelidade)
         patchCliente.bonusDisponivel =
           (centavos(cliente.bonusDisponivel) - descontoFidelidade) / 100;
@@ -511,11 +612,44 @@ function criarServicoPedidoPublico({
           reservadoEm: em,
         };
       }
-      if (entrada.tipo === "Entrega") {
+      if (revisar) {
+        const recebido = (existente.recebimentosPedido || []).reduce(
+          (s, r) => s + centavos(r.valor),
+          0,
+        );
+        if (centavos(pedido.valorTotal) <= recebido && recebido > 0)
+          throw new ErroRecuperacao(
+            409,
+            "O pedido já tem valores pagos. Para reduzir até esse valor, peça ajuda ao atendente.",
+          );
+        Object.assign(pedido, {
+          id: existente.id,
+          numero: existente.numero,
+          numeroDia: existente.numeroDia,
+          ...(existente.numeroEntregaDia ? { numeroEntregaDia: existente.numeroEntregaDia } : {}),
+          data: existente.data,
+          dataMs: existente.dataMs,
+          diaOperacional: existente.diaOperacional,
+          modoPagamento: existente.modoPagamento,
+          pagamentoAntecipado: true,
+          beneficiosPerfil: existente.beneficiosPerfil,
+          revisaoPedido: Number(existente.revisaoPedido || 0) + 1,
+          atualizadoEmMs: em,
+          valorPago: recebido / 100,
+          valorRecebido: recebido / 100,
+          saldoPendente: Math.max(0, centavos(pedido.valorTotal) - recebido) / 100,
+          fidelidadeReserva: pedido.fidelidadeReserva || null,
+          creditoEntrega: pedido.creditoEntrega || null,
+          cobrancaPendenteId: null,
+          valorDinheiroPrevisto: 0,
+          aguardandoBalcao: false,
+        });
+        pedido.recebimentosPedido = recebimentosRevisados(pedido, existente.recebimentosPedido);
+      } else if (entrada.tipo === "Entrega") {
         pedido.numeroEntregaDia = anteriorEntrega + 1;
         t.set(entregaRef, { ultimoNumero: pedido.numeroEntregaDia });
       }
-      t.set(contadorRef, { ultimoNumero: numero });
+      if (!revisar) t.set(contadorRef, { ultimoNumero: numero });
       if (Object.keys(patchCliente).length) t.update(cr, patchCliente);
       if (cupom?.uso === "unico")
         t.update(cupomRef, {
@@ -529,6 +663,7 @@ function criarServicoPedidoPublico({
           usosRestantes: Number(vinculoCupom.usosRestantes) - 1,
           ultimoUsoEm: em,
         });
+      Object.assign(pedido, comIndiceFinanceiroUI(pedido));
       t.set(pr, pedido);
       return { pedido, repetido: false };
     });
@@ -629,6 +764,76 @@ function criarServicoPedidoPublico({
       }
     }
     return { cupons: disponiveis };
+  }
+  async function cancelarPendente(dados) {
+    const anterior = (await recuperar(dados)).pedido;
+    if (!anterior) return { cancelado: true };
+    const ref = db.collection("pedidos").doc(anterior.id);
+    return db.runTransaction(async (t) => {
+      const snap = await t.get(ref),
+        p = snap.data();
+      if (!snap.exists) throw new ErroRecuperacao(404, "Pedido não encontrado.");
+      if ((p.clienteAuthUid || null) !== (anterior.clienteAuthUid || null))
+        throw new ErroRecuperacao(403, "Confira sua conta.");
+      if (p.cancelado) return { cancelado: true };
+      if (
+        !p.pagamentoAntecipado ||
+        p.enviadoCozinhaEmMs ||
+        p.pagamentoConfirmado ||
+        (p.recebimentosPedido || []).some((r) => centavos(r.valor) > 0)
+      )
+        throw new ErroRecuperacao(
+          409,
+          "Este pedido já tem pagamento ou foi enviado à cozinha. Ele será preservado; peça ajuda ao atendente.",
+        );
+      if (p.cobrancaPendenteId)
+        throw new ErroRecuperacao(409, "Encerre a cobrança antes de apagar o pedido.");
+      const cr = p.clienteId ? db.collection("clientes").doc(p.clienteId) : null;
+      const cd = cr ? await t.get(cr) : null;
+      const cupomRef = p.cupomDescontoCodigo
+        ? db.collection("cuponsDesconto").doc(p.cupomDescontoCodigo)
+        : null;
+      const cupom = cupomRef ? await t.get(cupomRef) : null;
+      const vr =
+        cr && p.cupomDescontoCodigo ? cr.collection("cupons").doc(p.cupomDescontoCodigo) : null;
+      const vd = vr ? await t.get(vr) : null;
+      const patch = {
+        cancelado: true,
+        canceladoEmMs: agora(),
+        statusCozinha: "cancelado",
+        aguardandoBalcao: false,
+        valorDinheiroPrevisto: 0,
+      };
+      if (cd?.exists) {
+        const cliente = cd.data(),
+          saldo = {};
+        if (p.fidelidadeReserva?.status === "reservado") {
+          saldo.bonusDisponivel =
+            (centavos(cliente.bonusDisponivel) + p.fidelidadeReserva.centavos) / 100;
+          patch.fidelidadeReserva = {
+            ...p.fidelidadeReserva,
+            status: "devolvido",
+            devolvidoEm: agora(),
+          };
+        }
+        if (p.creditoEntrega?.status === "reservado") {
+          saldo.beneficiosEntrega = alterarSaldoBeneficioEntregaUI(
+            cliente,
+            p.creditoEntrega.mes,
+            -p.creditoEntrega.centavos,
+            0,
+          );
+          patch.creditoEntrega = { ...p.creditoEntrega, status: "devolvido", devolvidoEm: agora() };
+        }
+        if (Object.keys(saldo).length) t.update(cr, saldo);
+      }
+      if (cupom?.exists && cupom.data().origemUso === ref.path)
+        t.update(cupomRef, { ativo: true, usadoEm: null, usadoPor: "", origemUso: "" });
+      if (vd?.exists && p.cupomVinculoConsumido !== false)
+        t.update(vr, { usosRestantes: Number(vd.data().usosRestantes || 0) + 1 });
+      t.update(ref, patch);
+      return { cancelado: true };
+    });
   }
   async function ativar(dados) {
     const pessoa = await titular(dados);
@@ -767,6 +972,7 @@ function criarServicoPedidoPublico({
     origem: site.origin,
     perfil,
     recuperar,
+    cancelarPendente,
     cupons,
     ativar,
     suporte,
@@ -788,7 +994,16 @@ function criarServicoPedidoPublico({
     },
     conferir: (dados) => processar({ ...dados, gravar: false }),
     salvar: (dados) => processar({ ...dados, gravar: true }),
+    conferirRevisao: (dados) => processar({ ...dados, gravar: false, revisar: true }),
+    revisar: (dados) => processar({ ...dados, gravar: true, revisar: true }),
     async frete({ pedido, origemRede }) {
+      const loja = await db.collection("config").doc("loja").get();
+      const config = loja.exists ? loja.data() : {};
+      if (
+        !estadoCanalLojaUI(config, "site", agora()).aberta ||
+        !tipoPedidoDisponivelLojaUI(config, "Entrega")
+      )
+        throw new ErroRecuperacao(409, "As entregas estão indisponíveis no momento.");
       if (!rotasEntrega) throw new ErroRecuperacao(503, "O cálculo por rota está indisponível.");
       const ponto = pontoEntrega(pedido);
       validarAlcanceEntrega(distanciaPedido(ponto));

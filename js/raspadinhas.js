@@ -92,6 +92,47 @@ function codigoRaspadinha() {
     .join("")
     .toUpperCase();
 }
+function premiosCampanhaRaspadinha(regra) {
+  if (regra.premioModo !== "aleatorio") {
+    const premio = String(regra.premio || "").trim();
+    if (!premio) throw Error("Informe o prêmio da campanha.");
+    return [premio];
+  }
+  if (!Array.isArray(regra.premios) || regra.premios.length < 2 || regra.premios.length > 20)
+    throw Error("Cadastre de 2 a 20 prêmios para o sorteio.");
+  const premios = regra.premios.map((p) => String(p).trim());
+  if (premios.some((p) => !p || p.length > 120))
+    throw Error("Cada prêmio precisa ter um nome de até 120 caracteres.");
+  const nomes = premios.map((p) =>
+    p
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase(),
+  );
+  if (new Set(nomes).size !== premios.length)
+    throw Error("Não repita prêmios na lista do sorteio.");
+  return premios;
+}
+function sortearPremioRaspadinha(regra) {
+  const premios = premiosCampanhaRaspadinha(regra);
+  let indice = 0;
+  if (premios.length > 1) {
+    const limite = Math.floor(0x100000000 / premios.length) * premios.length;
+    const numero = new Uint32Array(1);
+    do {
+      crypto.getRandomValues(numero);
+    } while (numero[0] >= limite);
+    indice = numero[0] % premios.length;
+  }
+  const item = regra.premiosCatalogo?.[indice];
+  const catalogo = item?.nome === premios[indice] ? item : null;
+  return {
+    premio: premios[indice],
+    indice,
+    imagem: catalogo ? catalogo.imagem || "" : regra.imagemPremio || "",
+    produtoId: catalogo?.produtoId || "",
+  };
+}
 function codigoCurtoRaspadinha(nome) {
   const prefixo = String(nome || "RP")
     .normalize("NFD")
@@ -165,14 +206,18 @@ async function concederRaspadinha(
         )
           return null;
       }
+      const sorteio = sortearPremioRaspadinha(regra);
       const ticket = {
         codigo: codigoCurto,
-        imagemPremio: regra.imagemPremio || "",
+        imagemPremio: sorteio.imagem,
+        premioProdutoId: sorteio.produtoId,
         clienteId,
         clienteNome: cliente.nome || "",
         campanhaId: regraId,
-        premio: regra.premio,
-        termos: regra.termos || "",
+        premio: sorteio.premio,
+        premioModo: regra.premioModo === "aleatorio" ? "aleatorio" : "fixo",
+        premioIndice: sorteio.indice,
+        termos: String(regra.termos || "").replace(/\{premio\}/gi, () => sorteio.premio),
         minimoResgate: Number(regra.minimoResgate || 0),
         criadoEm: agora,
         expiraEm: agora + Number(regra.validadeDias || 7) * 86400000,
@@ -566,16 +611,21 @@ function montarRaspadinhasAdmin() {
       <label id="raspa-label-cliente" hidden>Telefone ou código CDA<input id="raspa-cliente-regra"></label>
       <label>Compra mínima para ganhar (R$)<input id="raspa-minimo" type="number" min="0" step="0.01" value="100" required></label>
       <p class="raspa-ajuda">Valor pago em uma compra, após descontos e sem taxa de entrega. Não soma pedidos diferentes.</p>
-      <label>Prêmio<input id="raspa-premio" required placeholder="Ex.: uma batata frita média"></label>
-      <label>Imagem do prêmio (opcional)<input id="raspa-imagem" placeholder="images/batata.webp ou link https://..."></label>
+      <fieldset class="raspa-premios-config-ui"><legend>Prêmios da campanha</legend>
+      <label>Como escolher o prêmio<select id="raspa-premio-modo"><option value="fixo">Prêmio fixo</option><option value="aleatorio">Prêmio aleatório</option></select></label>
+      <button type="button" onclick="abrirEscolhaPremiosRaspadinhaUI()">Escolher produtos</button>
+      <div id="raspa-premios-selecionados" aria-live="polite"></div>
+      <small id="raspa-premios-ajuda"></small>
+      <small>O prêmio leva a imagem do próprio produto. Compra mínima e validade são iguais para todas as opções.</small>
+      <input id="raspa-premio" type="hidden"><textarea id="raspa-premios" hidden></textarea><input id="raspa-imagem" type="hidden"></fieldset>
       <label>Compra mínima para resgatar (R$)<input id="raspa-resgate" type="number" min="0" step="0.01" value="20" required></label>
       <p class="raspa-ajuda">O prêmio é usado em outra compra confirmada. Cada código só pode ser resgatado uma vez.</p>
       <label>Validade do prêmio (dias)<input id="raspa-dias" type="number" min="1" max="3650" value="7" required></label>
       <label>Início da campanha<input id="raspa-inicio" type="date"></label>
       <label>Fim da campanha (opcional)<input id="raspa-fim" type="date"></label>
-      <label>Condições para o cliente<textarea id="raspa-termos" rows="4" required placeholder="Descreva o prêmio e as condições para usar."></textarea></label>
+      <label>Condições para o cliente<textarea id="raspa-termos" rows="4" required placeholder="Parabéns! Você ganhou {premio}. Apresente o código em uma nova compra que atinja o mínimo informado."></textarea><small>Use {premio} para inserir automaticamente o nome do prêmio recebido.</small></label>
       <label class="raspa-check"><input id="raspa-ativa" type="checkbox" checked> Campanha ativa</label>
-      <div class="raspa-painel-acoes"><button type="submit">Salvar</button><button type="button" onclick="limparRegraRaspadinha()">Nova campanha</button></div>
+      <div class="raspa-painel-acoes"><button type="submit">Salvar campanha</button></div>
     </form>
     <section class="raspa-painel-bloco"><h3>Campanhas cadastradas</h3><div id="raspa-regras"></div></section>
     <section class="raspa-painel-bloco"><h3>Emissão manual</h3><p class="raspa-ajuda">Escolha a campanha e informe o cliente. Confira se ele já recebeu o prêmio dessa compra antes de emitir manualmente.</p>
@@ -712,9 +762,10 @@ function montarRaspadinhasAdmin() {
     document.getElementById("raspa-label-cliente").hidden = v !== "cliente";
     document.getElementById("raspa-cliente-regra").disabled = v !== "cliente";
   };
+  document.getElementById("raspa-premio-modo").onchange = atualizarModoPremioRaspadinha;
+  carregarPremiosCatalogoRaspadinhaUI();
   document.getElementById("raspa-manual-status").classList.add("raspa-destinatario-ui");
   document.getElementById("raspa-tickets").classList.add("raspa-tickets-ui");
-  document.getElementById("raspa-imagem").type = "text";
   const statusForm = document.createElement("p");
   statusForm.id = "raspa-form-status";
   statusForm.setAttribute("role", "status");
@@ -740,6 +791,10 @@ function limparRegraRaspadinha() {
   document.getElementById("form-regra-raspa").reset();
   document.getElementById("raspa-regra-id").value = "";
   document.getElementById("raspa-publico").onchange();
+  carregarPremiosCatalogoRaspadinhaUI();
+}
+function atualizarModoPremioRaspadinha() {
+  atualizarResumoPremiosRaspadinhaUI();
 }
 async function conferirEmissoesRaspadinha() {
   try {
@@ -766,6 +821,12 @@ async function salvarRegraRaspadinha() {
       clienteId,
       minimoCompra: Number(v("minimo")),
       premio: v("premio").trim(),
+      premioModo: v("premio-modo"),
+      premiosCatalogo: dadosPremiosCatalogoRaspadinhaUI(),
+      premios: v("premios")
+        .split(/\r?\n/)
+        .map((p) => p.trim())
+        .filter(Boolean),
       imagemPremio: v("imagem").trim(),
       minimoResgate: Number(v("resgate")),
       validadeDias: Number(v("dias")),
@@ -775,6 +836,17 @@ async function salvarRegraRaspadinha() {
       fimEm: v("fim") ? new Date(v("fim") + "T23:59:59-04:00").getTime() : null,
       atualizadoEm: Date.now(),
     };
+    if (!["fixo", "aleatorio"].includes(regra.premioModo))
+      throw Error("Escolha prêmio fixo ou aleatório.");
+    const premios = premiosCampanhaRaspadinha(regra);
+    if (regra.premiosCatalogo.length !== premios.length)
+      throw Error("Escolha os produtos que serão os prêmios.");
+    for (const item of regra.premiosCatalogo) {
+      if (item.imagem && !/^(https:\/\/[^\s<>"']+|images\/[^\s<>"'\\]+)$/i.test(item.imagem))
+        throw Error("A imagem de um prêmio não é válida. Confira o produto no catálogo.");
+    }
+    regra.premios = regra.premioModo === "aleatorio" ? premios : [];
+    if (regra.premioModo === "aleatorio") regra.premio = "Prêmio aleatório";
     if (
       regra.imagemPremio &&
       !/^(https:\/\/[^\s<>"']+|images\/[^\s<>"'\\]+)$/i.test(regra.imagemPremio)
@@ -820,7 +892,7 @@ async function listarRegrasRaspadinha() {
     regrasRaspadinhaUI
       .map(
         (r) =>
-          `<article class="registro-operacao"><strong>${escaparOperacao(r.nome)}</strong><p>${escaparOperacao(r.premio)} · ${r.ativa ? "Ativa" : "Pausada"} · ${escaparOperacao(r.modo)}</p><button onclick="editarRegraRaspadinha('${r.id}')">Editar</button><button onclick="pausarRegraRaspadinha('${r.id}')">${r.ativa ? "Pausar" : "Ativar"}</button><button onclick="excluirRegraRaspadinha('${r.id}')">Excluir campanha</button></article>`,
+          `<article class="registro-operacao"><strong>${escaparOperacao(r.nome)}</strong><p>${escaparOperacao(r.premioModo === "aleatorio" ? "Sorteio: " + (r.premios || []).join(" / ") : r.premio)} · ${r.ativa ? "Ativa" : "Pausada"} · ${escaparOperacao(r.modo)}</p><button onclick="editarRegraRaspadinha('${r.id}')">Editar</button><button onclick="pausarRegraRaspadinha('${r.id}')">${r.ativa ? "Pausar" : "Ativar"}</button><button onclick="excluirRegraRaspadinha('${r.id}')">Excluir campanha</button></article>`,
       )
       .join("") || "<p>Nenhuma campanha.</p>";
   document.getElementById("raspa-campanha-manual").innerHTML = regrasRaspadinhaUI
@@ -840,6 +912,8 @@ function editarRegraRaspadinha(id) {
     "cliente-regra": r.clienteId || "",
     minimo: r.minimoCompra,
     premio: r.premio,
+    "premio-modo": r.premioModo === "aleatorio" ? "aleatorio" : "fixo",
+    premios: (r.premios || []).join("\n"),
     imagem: r.imagemPremio || "",
     resgate: r.minimoResgate,
     dias: r.validadeDias,
@@ -850,6 +924,7 @@ function editarRegraRaspadinha(id) {
   for (const [k, v] of Object.entries(campos)) document.getElementById("raspa-" + k).value = v;
   document.getElementById("raspa-ativa").checked = r.ativa;
   document.getElementById("raspa-publico").onchange();
+  carregarPremiosCatalogoRaspadinhaUI(r);
   abrirPainelRaspadinhaUI("form-regra-raspa", "Editar raspadinha");
 }
 function diaCuiabaRaspa(ms) {
@@ -992,7 +1067,7 @@ async function alterarTicketRaspadinha(id, acao) {
     avisoOperacao(e.message);
   }
 }
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   montarRaspadinhasAdmin();
   if (document.getElementById("raspadinhas-admin")) {
     organizarModulosAdminUI();
@@ -1009,11 +1084,13 @@ document.addEventListener("DOMContentLoaded", () => {
   const menu = document.querySelector(".menu-atendente");
   if (menu) {
     const b = document.createElement("button");
-    b.textContent = "Raspadinha · entregar prêmio";
+    b.textContent = "Raspadinha";
     b.onclick = () => abrirResgateRaspadinha();
     menu.append(b);
   }
   // Somente pagamentos recentes; o histórico completo fica na conferência manual.
+  if (typeof inicializacaoEquipeProtegidaUI !== "undefined") await inicializacaoEquipeProtegidaUI;
+  if (document.body?.classList.contains("ambiente-local-pagina-ui")) return;
   if (menu || document.getElementById("raspadinhas-admin")) iniciarPagamentosRaspadinha();
 });
 
@@ -1087,7 +1164,9 @@ function iniciarPagamentosRaspadinha() {
 }
 if (typeof window !== "undefined") window.addEventListener("pagehide", pararPagamentosRaspadinha);
 if (typeof window !== "undefined")
-  window.addEventListener("pageshow", (evento) => {
+  window.addEventListener("pageshow", async (evento) => {
+    if (typeof inicializacaoEquipeProtegidaUI !== "undefined") await inicializacaoEquipeProtegidaUI;
+    if (document.body?.classList.contains("ambiente-local-pagina-ui")) return;
     if (
       evento.persisted &&
       (document.querySelector(".menu-atendente") || document.getElementById("raspadinhas-admin"))

@@ -3,6 +3,25 @@
  * IDs refletem a estrutura do HTML; ordem: contêiner, filhos e estados.
  */
 
+.opcoes-tipo-pedido label.tipo-indisponivel-ui {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.opcoes-tipo-pedido label.tipo-indisponivel-ui span {
+  border-color: #66504f;
+  background: #292121;
+}
+.opcoes-tipo-pedido .tipo-status-ui {
+  display: block;
+  margin-top: 6px;
+  color: #ffaaa5;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+.opcoes-tipo-pedido .tipo-status-ui[hidden] {
+  display: none;
+}
 #aviso-entrega-distante-ui {
   padding: 12px;
   border: 1px solid #9c702e;
@@ -402,4 +421,24 @@ body:has(#checkout-entrega-ui:not([hidden])) .menu-inferior {
 }
 #box-cupom-desconto .label-cupom span {
   line-height: 1.35;
+}
+
+/* Recuo suficiente para a marca vermelha dos títulos e os campos de entrega. */
+#checkout-entrega-ui > h2 {
+  padding: 4px 0 4px 16px;
+  line-height: 1.35;
+  text-align: left;
+}
+#checkout-entrega-ui #box-condominio,
+#checkout-entrega-ui #campo-cnh,
+#checkout-entrega-ui #box-endereco-salvo {
+  padding: 12px;
+  margin: 12px 0 !important;
+  border: 1px solid #444;
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+#checkout-entrega-ui .campo-espacado > label {
+  margin: 0 0 10px;
+  line-height: 1.4;
 }

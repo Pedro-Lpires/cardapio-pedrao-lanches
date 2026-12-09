@@ -1,6 +1,7 @@
 # Páginas e funções são publicadas; ferramentas e documentação ficam no repositório.
 .git/
 .codex/
+/.codex-attachments/
 .agents/
 .claude/
 node_modules/

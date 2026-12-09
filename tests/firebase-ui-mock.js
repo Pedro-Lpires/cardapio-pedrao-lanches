@@ -70,17 +70,25 @@
   const docs = new Map(
     Object.entries({
       "config/admin": { senhaMestre: "teste1234", senhaFinanceiro: "teste1234" },
-      "config/loja": { aberta: true },
+      "config/loja": {
+        aberta: true,
+        ...(cenarioFixture === "mesas-antecipadas"
+          ? { pagamentos: { mesa: "online_dinheiro", site: "normal" } }
+          : {}),
+      },
       "atendentes/teste": { nome: "Atendente Teste", codigo: "teste1234", ativo: true },
       "cuponsDesconto/COCA200": {
         codigo: "COCA200",
         nome: "Coca 2L acima de R$ 200",
         ativo: true,
         tipo: "item",
+        itemNome: "Coca-Cola 2L",
+        itemPrecoPromocional: 0,
+        temPedidoMinimo: true,
         pedidoMinimo: 200,
       },
-      "mesas/mesa1": { numero: 1, status: "Ocupada", ativa: true },
-      "mesas/mesa2": { numero: 2, status: "Livre", ativa: true },
+      "mesas/mesa1": { numero: 1, ocupada: true, status: "Ocupada", ativa: true },
+      "mesas/mesa2": { numero: 2, ocupada: false, status: "Livre", ativa: true },
       ["clientes/" + cliente]: {
         nome: "Rafa Teste",
         telefone: cliente,
@@ -124,7 +132,7 @@
         clienteId: cliente,
         status: "Aberta",
         valorTotal: 55,
-        valorPago: 15,
+        valorPago: cenarioFixture === "pagamento-parcial" ? 15 : 0,
         itens: [
           {
             produtoId: "lanche1",
@@ -143,17 +151,20 @@
             subtotal: 5,
           },
         ],
-        pagamentos: [
-          {
-            id: "parcial1",
-            modo: "valor",
-            valorPago: 15,
-            valorQuitado: 15,
-            valor: 15,
-            pagoEm: agora,
-            formas: [{ forma: "Pix", valor: 15 }],
-          },
-        ],
+        pagamentos:
+          cenarioFixture === "pagamento-parcial"
+            ? [
+                {
+                  id: "parcial1",
+                  modo: "valor",
+                  valorPago: 15,
+                  valorQuitado: 15,
+                  valor: 15,
+                  pagoEm: agora,
+                  formas: [{ forma: "Pix", valor: 15 }],
+                },
+              ]
+            : [],
       },
       "pedidos/entrega1": {
         numero: 1,
@@ -191,6 +202,24 @@
       },
     }),
   );
+  if (cenarioFixture === "mesas-antecipadas") {
+    Object.assign(docs.get("comandas/comanda1"), {
+      pagamentoAntecipado: true,
+      modoPagamento: "online_dinheiro",
+      pagamentoConfirmado: true,
+      valorPago: 55,
+      valorQuitado: 55,
+      pagamentos: [
+        {
+          id: "antecipado-teste",
+          valorPago: 55,
+          valorQuitado: 55,
+          pagoEm: agora,
+          formas: [{ forma: "Pix", valor: 55 }],
+        },
+      ],
+    });
+  }
   if (cenarioFixture === "cupons-rank") {
     for (const [codigo, acesso] of [
       ["BKFP", "todos"],
@@ -636,6 +665,8 @@
     docs.delete("filaCozinha/entrega-fila");
     docs.delete("filaCozinha/retirada-fila");
     Object.assign(docs.get("comandas/comanda1"), { mesa: 2, itens: clone([...itens, ...novos]) });
+    Object.assign(docs.get("mesas/mesa1"), { ocupada: false, status: "Livre" });
+    Object.assign(docs.get("mesas/mesa2"), { ocupada: true, status: "Ocupada" });
     for (const [id, lote, horario] of [
       ["primeiro", itens, agora - 120000],
       ["segundo", novos, agora - 60000],
@@ -790,11 +821,13 @@
         filtros.every(([k, op, v]) =>
           op === "=="
             ? d.data()[k] === v
-            : op === ">="
-              ? d.data()[k] >= v
-              : op === "<"
-                ? d.data()[k] < v
-                : true,
+            : op === "array-contains-any"
+              ? (d.data()[k] || []).some((x) => v.includes(x))
+              : op === ">="
+                ? d.data()[k] >= v
+                : op === "<"
+                  ? d.data()[k] < v
+                  : true,
         ),
       );
     return {
@@ -1154,4 +1187,43 @@
   }
   Object.defineProperty(window, "localStorage", { value: storage });
   Object.defineProperty(window, "sessionStorage", { value: storage });
+  document.addEventListener("DOMContentLoaded", () => {
+    docs.set("config/indiceFinanceiro", { versao: 1, pronto: true });
+    for (const [path, r] of docs) {
+      if (/^(pedidos|comandas)\/[^/]+$/.test(path) && typeof comIndiceFinanceiroUI === "function")
+        docs.set(path, comIndiceFinanceiroUI(r));
+    }
+  });
+  const fetchConsultasFixture = window.fetch.bind(window);
+  window.fetch = async (url, opts) => {
+    if (String(url) !== "/api/admin-consultas") return fetchConsultasFixture(url, opts);
+    const d = JSON.parse(opts.body);
+    if (d.acao !== "suporte")
+      return new Response(JSON.stringify({ erro: "Histórico fictício já preparado." }), {
+        status: 400,
+      });
+    let lista = [...docs].filter(
+      ([p, r]) =>
+        /^clientes\/[^/]+\/chamados\/[^/]+$/.test(p) &&
+        (d.status === "todos" || r.status === d.status) &&
+        (d.categoria === "todos" || r.categoria === d.categoria),
+    );
+    lista.sort(
+      ([a, x], [b, y]) =>
+        String(y.criadoEm).localeCompare(String(x.criadoEm)) || a.localeCompare(b),
+    );
+    if (d.cursor) lista = lista.slice(lista.findIndex(([p]) => p === d.cursor) + 1);
+    const pagina = lista.slice(0, 50);
+    return new Response(
+      JSON.stringify({
+        chamados: pagina.map(([p, r]) => ({
+          ...r,
+          id: p.split("/").at(-1),
+          clienteId: p.split("/")[1],
+        })),
+        cursor: lista.length > 50 ? pagina.at(-1)[0] : null,
+      }),
+      { status: 200 },
+    );
+  };
 })();

@@ -5,14 +5,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow, noarchive" />
+    <script src="js/ambiente-local-ui.js?v=20261209-9"></script>
+    <link rel="stylesheet" href="css/componentes/ambiente-local.css?v=20261104-1" />
 
     <title>Painel Atendente</title>
     <link rel="icon" type="image/webp" href="images/logo-trailer.webp" />
 
     <!-- Estilos da página: veja GUIA-ESTILOS.md. -->
-    <link rel="stylesheet" href="css/paginas/painel-atendente.css?v=20261111-3" />
+    <link rel="stylesheet" href="css/paginas/painel-atendente.css?v=20261209-9" />
     <link rel="stylesheet" href="css/componentes/alertas-chamados.css?v=20261102-7" />
     <link rel="stylesheet" href="css/componentes/acesso-equipe.css?v=20261103-1" />
+    <script src="js/loja-regras.js?v=20261209-9"></script>
+    <link rel="stylesheet" href="css/componentes/pagamentos-online.css?v=20261209-9" />
   </head>
   <body class="painel-atendente-body">
     <h1 class="titulo-painel-atendente-ui">
@@ -51,7 +55,10 @@
     <!-- ========================= -->
 
     <div class="menu-atendente">
-      <button id="btn-pedidos-local" onclick="abrirConsumoLocal()">🍔 Consumo no Local</button>
+      <button id="btn-pedidos-local" onclick="abrirConsumoLocal()">🍔 Consumo no local</button>
+      <button type="button" data-pagamentos-pendentes hidden onclick="abrirPagamentosPendentesUI()">
+        Pagamentos pendentes
+      </button>
 
       <button id="btn-pedidos-entrega" onclick="abrirEntregaAtendente()">
         🛵 Entrega
@@ -102,31 +109,33 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-    <script src="js/acesso-equipe-ui.js?v=20261104-4"></script>
+    <script src="js/acesso-equipe-ui.js?v=20261209-9"></script>
 
     <script src="js/ui-comum.js?v=20261104-4"></script>
     <script src="js/funcionario-acesso.js?v=20261029-4"></script>
     <script src="js/som-chamados.js?v=20261102-3"></script>
-    <script src="js/script.js?v=20261110-2"></script>
+    <script src="js/script.js?v=20261209-9"></script>
     <script src="js/produto-comanda.js?v=20261110-1"></script>
-    <script src="js/atendente.js?v=20261109-1"></script>
+    <script src="js/atendente.js?v=20261209-9"></script>
 
     <script src="js/pedido-atendente-ui.js?v=20261102-12"></script>
     <script src="js/beneficios-entrega.js?v=20261104-3"></script>
     <script src="js/rank-mensal.js?v=20261104-3"></script>
-    <script src="js/cupons-rank.js?v=20261101-1"></script>
-    <script src="js/operacao.js?v=20261110-3"></script>
-    <script src="js/editor-pedido-ui.js?v=20261110-2"></script>
+    <script src="js/cupons-rank.js?v=20261209-9"></script>
+    <script src="js/financeiro-indice.js?v=20261209-9"></script>
+    <script src="js/operacao.js?v=20261209-12"></script>
+    <script src="js/editor-pedido-ui.js?v=20261209-9"></script>
     <script src="js/acrescimo-pedido-ui.js?v=20261102-3"></script>
     <script src="js/editor-pedido-personalizacao-ui.js?v=20261110-1"></script>
-    <script src="js/pedidos-site-atendente.js?v=20261109-1"></script>
-    <script src="js/mesas-limpeza.js?v=20261109-1"></script>
-    <script src="js/app-ui.js?v=20261109-1"></script>
+    <script src="js/pedidos-site-atendente.js?v=20261209-9"></script>
+    <script src="js/mesas-limpeza.js?v=20261209-9"></script>
+    <script src="js/app-ui.js?v=20261209-9"></script>
     <script src="js/raspadinhas-recuperacao.js?v=20261025-2"></script>
-    <script src="js/raspadinhas.js?v=20261111-3"></script>
-    <script src="js/fluxos-interface.js?v=20261104-4"></script>
+    <script src="js/raspadinhas.js?v=20261209-9"></script>
+    <script src="js/fluxos-interface.js?v=20261209-9"></script>
     <script src="js/janelas-fluxos.js?v=20261104-3"></script>
     <script src="js/pagamento-ui.js?v=20261102-3"></script>
     <script src="js/beneficios-pedido.js?v=20261101-2"></script>
+    <script src="js/pagamentos-online-ui.js?v=20261209-12"></script>
   </body>
 </html>

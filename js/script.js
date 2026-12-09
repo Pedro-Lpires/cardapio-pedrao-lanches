@@ -570,6 +570,13 @@ async function limparCarrinho() {
       "apagarPedido",
     )
   ) {
+    try {
+      if (typeof checkoutProtegidoUI !== "undefined" && (await checkoutProtegidoUI.ativo()))
+        await checkoutProtegidoUI.cancelarPendente();
+    } catch (e) {
+      mostrarAvisoUI(e.message, "conferir");
+      return;
+    }
     carrinho = [];
     const revisao = document.getElementById("revisao-pedido");
     if (revisao) revisao.style.display = "none";
@@ -699,7 +706,9 @@ function finalizarPedido() {
   });
 
   if (itensPedido.length === 0) return alert("Seu carrinho está vazio!");
-  if (!tipoEnvio) return alert("Escolha Entrega ou Retirada!");
+  if (!tipoEnvio) return alert("Escolha um tipo de pedido disponível no carrinho.");
+  if (typeof permitirTipoPedidoLojaUI === "function" && !permitirTipoPedidoLojaUI(tipoEnvio.value))
+    return;
 
   if (tipoEnvio.value === "Retirada" || tipoEnvio.value === "Local") {
     exibirRevisao(itensPedido, valorLanches, 0, tipoEnvio.value, obs);
@@ -1141,26 +1150,22 @@ function entregaAtiva() {
 }
 
 async function confirmarEEnviar() {
+  if (typeof permitirPedidoLojaUI === "function" && !permitirPedidoLojaUI()) return;
   // Campos locais são conferidos antes de consultar a rede.
   if (!document.querySelector(".check-pagamento:checked"))
     return alert("Por favor, selecione uma forma de pagamento!");
-  if (typeof checkoutProtegidoUI !== "undefined") {
-    try {
-      if (await checkoutProtegidoUI.ativo()) {
-        const anterior = await checkoutProtegidoUI.recuperar();
-        if (anterior.pedido) return finalizarPedidoCheckoutProtegidoUI(anterior.pedido);
-      }
-    } catch (e) {
-      return mostrarAvisoUI(e.message, "conferir");
-    }
-  }
   if (typeof permitirPedidoLojaUI === "function" && !permitirPedidoLojaUI()) return;
+  if (
+    typeof permitirTipoPedidoLojaUI === "function" &&
+    !permitirTipoPedidoLojaUI(dadosPedidoTemporario?.tipo)
+  )
+    return;
   if (typeof conferirBeneficiosAntesEnvioUI === "function") {
     try {
       if (!(await conferirBeneficiosAntesEnvioUI())) return;
     } catch (erro) {
       return mostrarAvisoUI(
-        dadosPedidoTemporario?.cotacaoFrete && [400, 409].includes(erro.status)
+        [400, 409].includes(erro.status)
           ? erro.message
           : "Não foi possível conferir seus benefícios. Tente novamente antes de enviar.",
         "conferir",
@@ -1362,7 +1367,8 @@ async function salvarPedidoFirebase(pedido) {
     const contadorRef = await prepararContadorPedidoOperacao(db);
 
     const numero = await db.runTransaction(async (t) => {
-      if (typeof conferirLojaNaTransacaoUI === "function") await conferirLojaNaTransacaoUI(t);
+      if (typeof conferirLojaNaTransacaoUI === "function")
+        await conferirLojaNaTransacaoUI(t, pedido.tipo);
       const doc = await t.get(contadorRef);
 
       let novoNumero = 1;
@@ -1655,41 +1661,15 @@ function abrirInfoLojaUI(tipo) {
 function atualizarHorarioFuncionamento() {
   const el = document.getElementById("horario-funcionamento");
   if (!el) return;
-  if (typeof estadoLojaPublicaUI !== "undefined" && estadoLojaPublicaUI !== "aberta") {
-    el.textContent =
-      estadoLojaPublicaUI === "fechada"
+  const estado = typeof estadoLojaPublicaUI === "undefined" ? "carregando" : estadoLojaPublicaUI;
+  el.textContent =
+    estado === "aberta"
+      ? "🟢 ABERTO AGORA"
+      : estado === "fechada"
         ? "🔴 FECHADO - Novos pedidos indisponíveis no momento"
         : "Conferindo disponibilidade da loja…";
-    el.style.borderColor = "red";
-    return;
-  }
-
-  const agora = new Date();
-  const hora = agora.getHours();
-  const dia = agora.getDay();
-
-  let aberto = false;
-  let texto = "";
-
-  if (dia === 5 || dia === 6) {
-    // sexta e sábado
-    aberto = hora >= 18 || hora < 1;
-    texto = "18:00 às 01:00";
-  } else {
-    // outros dias
-    aberto = hora >= 18 || hora < 0;
-    texto = "18:00 às 00:00";
-  }
-
-  if (aberto) {
-    el.innerHTML = `🟢 ABERTO AGORA - Funcionamos das ${texto}`;
-    el.style.borderColor = "#00ff88";
-  } else {
-    el.innerHTML = `🔴 FECHADO - Abrimos às 18:00`;
-    el.style.borderColor = "red";
-  }
+  el.style.borderColor = estado === "aberta" ? "#00ff88" : "red";
 }
-
 // roda ao carregar
 document.addEventListener("DOMContentLoaded", atualizarHorarioFuncionamento);
 
@@ -2861,7 +2841,15 @@ async function aplicarCupomDesconto() {
           .replace("caseiro", "")
           .trim();
 
-        if (nomeItem.includes(nomeCupomBase)) {
+        if (
+          nomeCupomBase &&
+          cupom.itemPrecoPromocional !== null &&
+          cupom.itemPrecoPromocional !== undefined &&
+          cupom.itemPrecoPromocional !== "" &&
+          Number.isFinite(Number(cupom.itemPrecoPromocional)) &&
+          Number(cupom.itemPrecoPromocional) >= 0 &&
+          nomeItem.includes(nomeCupomBase)
+        ) {
           if (cupomEhIndustrial) {
             itemCombina = itemEhIndustrial;
           } else if (cupomEhArtesanal) {

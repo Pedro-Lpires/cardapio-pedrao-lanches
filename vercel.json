@@ -16,6 +16,11 @@
       ]
     },
     {
+      "source": "/(css|js)/(.*)",
+      "has": [{ "type": "query", "key": "v" }],
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+    },
+    {
       "source": "/(admin|atendente|painel-atendente|cozinha|financeiro|autoatendimento|localizacao|recuperar-acesso|api/recuperacao-acesso|404)(.*)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },

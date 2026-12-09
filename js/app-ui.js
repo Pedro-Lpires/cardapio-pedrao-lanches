@@ -327,16 +327,22 @@ function instalarNavegacaoAtendenteUI() {
       if (!mesa.exists) throw Error("Mesa não encontrada.");
       const ref = db.collection("comandas").doc();
       const b = db.batch();
-      b.set(ref, {
-        cliente: nome.trim(),
-        mesa: mesa.data().numero,
-        status: "Aberta",
-        atendenteId: localStorage.getItem("atendenteId"),
-        atendenteNome: localStorage.getItem("atendenteNome"),
-        criadoEm: Date.now(),
-        itens: [],
-        valorTotal: 0,
-      });
+      b.set(
+        ref,
+        patchIndiceFinanceiroOperacao(
+          {},
+          {
+            cliente: nome.trim(),
+            mesa: mesa.data().numero,
+            status: "Aberta",
+            atendenteId: localStorage.getItem("atendenteId"),
+            atendenteNome: localStorage.getItem("atendenteNome"),
+            criadoEm: Date.now(),
+            itens: [],
+            valorTotal: 0,
+          },
+        ),
+      );
       b.update(mesa.ref, { ocupada: true, ultimaComandaAbertaId: ref.id });
       await b.commit();
       await abrirComandaVisual(ref.id);
@@ -390,6 +396,9 @@ function organizarModulosAdminUI() {
       const summary = document.createElement("summary");
       summary.textContent = h.textContent;
       const descricao = [
+        [/^pagamentos$/i, "Configure os modos e confira os pagamentos pendentes do balcão."],
+        [/^mesas$/i, "Confira a ocupação e desocupe as mesas preservando os pedidos."],
+        [/tipos de pedido/i, "Ative ou pause entrega, retirada e consumo no local pelo site."],
         [
           /pedidos recentes/i,
           "Consulte os pedidos e imprima para cozinha, entregador ou conferência.",

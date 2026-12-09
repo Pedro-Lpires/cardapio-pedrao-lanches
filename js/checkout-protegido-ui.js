@@ -72,11 +72,11 @@ function criarCheckoutProtegidoUI({
       }, reject);
     });
   }
-  async function chamar(acao, dados = {}) {
+  async function chamar(acao, dados = {}, endpoint = "pedido-publico") {
     if (!(await ativo())) throw Error("O checkout protegido ainda está em configuração.");
     const usuario = await usuarioAtual(),
       uid = usuario?.uid || null;
-    const r = await fetchHttp("/api/pedido-publico", {
+    const r = await fetchHttp("/api/" + endpoint, {
       method: "POST",
       cache: "no-store",
       credentials: "omit",
@@ -115,7 +115,21 @@ function criarCheckoutProtegidoUI({
         throw Error("Cotação de entrega inválida.");
       return frete;
     },
-    conferir: (pedido) => chamar("conferir", { pedido }),
+    async conferir(pedido) {
+      const uid = (await usuarioAtual())?.uid || null,
+        p = lerPendente(uid);
+      if (p) {
+        const salvo = await chamar("recuperar", { chave: p.chave });
+        if (
+          salvo.pedido?.pagamentoAntecipado &&
+          !salvo.pedido.cancelado &&
+          !salvo.pedido.enviadoCozinhaEmMs &&
+          !salvo.pedido.pagamentoConfirmado
+        )
+          return chamar("conferirRevisao", { pedido, chave: p.chave });
+      }
+      return chamar("conferir", { pedido });
+    },
     perfil: () => chamar("perfil"),
     cupons: () => chamar("cupons"),
     ativar: (codigo) => chamar("ativar", { codigo }),
@@ -132,8 +146,25 @@ function criarCheckoutProtegidoUI({
       let p = lerPendente(uid);
       if (p) {
         const salvo = await chamar("recuperar", { chave: p.chave });
-        if (salvo.pedido) return salvo;
-      } else {
+        if (salvo.pedido?.pagamentoAntecipado) {
+          if (
+            !salvo.pedido.cancelado &&
+            !salvo.pedido.enviadoCozinhaEmMs &&
+            !salvo.pedido.pagamentoConfirmado
+          ) {
+            try {
+              return await chamar("revisar", { pedido, chave: p.chave });
+            } catch (e) {
+              if (e.status !== 409 || !e.message.includes("Encerre a cobrança anterior")) throw e;
+              await chamar("trocarCobranca", { chave: p.chave }, "pagamentos-online");
+              return chamar("revisar", { pedido, chave: p.chave });
+            }
+          }
+          guardar(null);
+          p = null;
+        } else if (salvo.pedido) return salvo;
+      }
+      if (!p) {
         p = {
           uid,
           chave: Array.from(aleatorio(), (b) => b.toString(16).padStart(2, "0")).join(""),
@@ -142,8 +173,35 @@ function criarCheckoutProtegidoUI({
       }
       return chamar("salvar", { pedido, chave: p.chave });
     },
+    async cancelarPendente() {
+      const uid = (await usuarioAtual())?.uid || null,
+        p = lerPendente(uid);
+      if (!p) return;
+      const salvo = await chamar("recuperar", { chave: p.chave });
+      if (
+        !salvo.pedido ||
+        salvo.pedido.cancelado ||
+        salvo.pedido.enviadoCozinhaEmMs ||
+        salvo.pedido.pagamentoConfirmado
+      ) {
+        guardar(null);
+        return;
+      }
+      if ((salvo.pedido.recebimentosPedido || []).some((r) => Number(r.valor) > 0))
+        throw Error(
+          "Este pedido já tem uma parte paga. Ele foi preservado; acrescente os itens ou peça ajuda ao atendente.",
+        );
+      await chamar("trocarCobranca", { chave: p.chave }, "pagamentos-online");
+      await chamar("cancelarPendente", { chave: p.chave });
+      guardar(null);
+    },
     concluir() {
       guardar(null);
+    },
+    async credencialPagamento() {
+      const p = lerPendente((await usuarioAtual())?.uid || null);
+      if (!p) throw Error("Não foi possível retomar este pagamento. Confira seu histórico.");
+      return { chave: p.chave };
     },
   };
 }
@@ -198,12 +256,64 @@ function aplicarCotacaoCheckoutProtegidoUI(pedido) {
   if (typeof atualizarCarrinho === "function") atualizarCarrinho();
   refazerBeneficiosRevisaoUI();
 }
-function finalizarPedidoCheckoutProtegidoUI(p) {
+async function finalizarPedidoCheckoutProtegidoUI(p, quitadoOnline = false) {
   if (p.cancelado) {
     checkoutProtegidoUI.concluir();
     return mostrarAvisoUI(
       "Este pedido foi cancelado. Confira os itens antes de criar outro pedido.",
       "conferir",
+    );
+  }
+  if (p.pagamentoAntecipado && !quitadoOnline) {
+    if (!p.pagamentoConfirmado && !p.enviadoCozinhaEmMs && !carrinho.length) {
+      dadosPedidoTemporario = {
+        tipo: p.tipo,
+        subtotal: p.itens.reduce((s, i) => s + Number(i.subtotal || 0), 0),
+        taxa: p.taxaEntrega,
+        km: p.distanciaKm,
+        mapa: p.localizacao,
+        obs: p.observacao,
+        areaUrbanaConfirmada: p.areaUrbanaConfirmada,
+      };
+      carrinho = p.itens.map((i) => ({
+        ...i,
+        id: i.produtoId,
+        qtd: i.quantidade,
+        obs: i.observacao,
+        desc: i.descricao,
+      }));
+      carrinhoVersao++;
+      descontoFidelidade = p.descontoFidelidade || 0;
+      descontoCupom = p.descontoCupom || 0;
+      descontoCreditoEntregaUI = p.descontoCreditoEntrega || 0;
+      cupomDescontoAplicado = p.cupomDescontoCodigo
+        ? {
+            codigo: p.cupomDescontoCodigo,
+            nome: p.cupomDescontoNome,
+            tipo: p.cupomDescontoTipo || "pedido",
+            modo: p.cupomDescontoModo || "fixo",
+            valor: p.cupomDescontoValor ?? p.descontoCupom,
+          }
+        : null;
+      for (const [id, valor] of [
+        ["nome-cliente", p.nome],
+        ["telefone-cliente", p.telefone],
+        ["endereco-escrito", p.endereco],
+        ["condominio", p.condominio],
+        ["cnh", p.cnh],
+      ]) {
+        const campo = document.getElementById(id);
+        if (campo) campo.value = valor || "";
+      }
+      for (const radio of document.querySelectorAll('input[name="tipo"]')) {
+        radio.checked = radio.value === p.tipo;
+        if (radio.checked) radio.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      atualizarCarrinho();
+    }
+    const credencial = await checkoutProtegidoUI.credencialPagamento();
+    return abrirPagamentoAntecipadoUI(credencial, () =>
+      finalizarPedidoCheckoutProtegidoUI(p, true),
     );
   }
   const mensagem = montarMensagemPedidoWhatsUI({
@@ -214,7 +324,7 @@ function finalizarPedidoCheckoutProtegidoUI(p) {
     mapa: p.localizacao,
     data: new Date(p.dataMs).toLocaleString("pt-BR", { timeZone: "America/Cuiaba" }),
   });
-  abrirMensagemWhatsPedidoUI(mensagem);
+  if (!p.pagamentoAntecipado) abrirMensagemWhatsPedidoUI(mensagem);
   carrinho = [];
   dadosPedidoTemporario = {};
   descontoCupom = 0;
@@ -245,4 +355,13 @@ else {
     storage,
   });
   document.addEventListener("DOMContentLoaded", () => checkoutProtegidoUI.ativo().catch(() => {}));
+  document.addEventListener("DOMContentLoaded", async () => {
+    if (!document.getElementById("tela-inicio")) return;
+    try {
+      if (!(await checkoutProtegidoUI.ativo())) return;
+      const r = await checkoutProtegidoUI.recuperar();
+      if (r.pedido?.pagamentoAntecipado && !r.pedido.cancelado)
+        await finalizarPedidoCheckoutProtegidoUI(r.pedido);
+    } catch {}
+  });
 }

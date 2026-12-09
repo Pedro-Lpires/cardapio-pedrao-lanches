@@ -37,6 +37,8 @@ function carregar(nome, arquivo) {
   assert(inicio >= 0);
   vm.runInContext(s.slice(inicio, fim < 0 ? undefined : inicio + 1 + fim), ctx);
 }
+vm.runInContext(fs.readFileSync("js/financeiro-indice.js", "utf8"), ctx);
+carregar("patchIndiceFinanceiroOperacao", "js/operacao.js");
 carregar("validarDivisaoPedidoAtendenteUI", "js/pedido-atendente-ui.js");
 for (const nome of ["salvarPedidoRetiradaAtendente", "salvarPedidoEntregaAtendente"])
   carregar(nome, "js/atendente.js");
@@ -64,6 +66,7 @@ for (const nome of ["salvarPedidoRetiradaAtendente", "salvarPedidoEntregaAtenden
     await salvar();
     const salvo = salvos.at(-1);
     assert.equal(salvo.tipo, tipo);
+    assert.equal(salvo.diasConsultaFinanceiro.length, 1);
     assert.equal(salvo.valorTotal, tipo === "Entrega" ? 45 : 37);
     assert.equal(
       salvo.formas.reduce((n, f) => n + f.valor, 0),

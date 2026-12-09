@@ -73,7 +73,11 @@ function criarAcessoClienteUI({
   }
   return {
     ativo,
-    async restaurar() {
+    async restaurar({ pularAnonimo = false } = {}) {
+      if (pularAnonimo && !(await usuarioAtual())) {
+        limparLegado();
+        return null;
+      }
       if (!(await ativo())) return null;
       return perfil();
     },

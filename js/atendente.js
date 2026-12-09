@@ -292,37 +292,8 @@ async function abrirRetiradaAtendente() {
 }
 
 function obterJanelaAtualPedidosAtendente() {
-  const agora = new Date();
-
-  let inicio;
-  let fim;
-
-  // =====================================================
-  // ANTES DAS 2H
-  // AINDA PERTENCE AO DIA ANTERIOR
-  // =====================================================
-
-  if (agora.getHours() < 2) {
-    inicio = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1, 2, 0, 0, 0);
-
-    fim = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), 2, 0, 0, 0);
-  }
-
-  // =====================================================
-  // A PARTIR DAS 2H
-  // COMEÇA UM NOVO DIA
-  // =====================================================
-  else {
-    inicio = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), 2, 0, 0, 0);
-
-    fim = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1, 2, 0, 0, 0);
-  }
-
-  return {
-    inicioMs: inicio.getTime(),
-
-    fimMs: fim.getTime(),
-  };
+  const janela = janelaOperacionalOperacao();
+  return { inicioMs: janela.inicio, fimMs: janela.fim };
 }
 
 function normalizarTextoCupomAtendente(texto) {
@@ -336,6 +307,13 @@ function normalizarTextoCupomAtendente(texto) {
 }
 
 function calcularDescontoCupomAtendente(cupom, valorBase, itens) {
+  const baseValida = Number(valorBase);
+  if (
+    !Number.isFinite(baseValida) ||
+    baseValida <= 0 ||
+    (cupom.temPedidoMinimo === true && baseValida < Number(cupom.pedidoMinimo || 0))
+  )
+    return { desconto: 0, itensElegiveis: 0 };
   if (cupom.rankRegra) {
     try {
       return calcularCupomRankUI(cupom, { base: valorBase, itens });
@@ -368,6 +346,7 @@ function calcularDescontoCupomAtendente(cupom, valorBase, itens) {
   // =========================================
   else if (cupom.tipo === "item") {
     listaItens.forEach((item) => {
+      if (item.tipo === "pagamento_por_valor") return;
       const nomeItem = normalizarTextoCupomAtendente(
         `${item.nome || ""}
                         ${item.tipo || ""}`,
@@ -378,6 +357,13 @@ function calcularDescontoCupomAtendente(cupom, valorBase, itens) {
       const precoAtual = Number(item.precoUnitario ?? item.preco ?? item.precoBase ?? 0);
 
       const quantidade = Number(item.quantidade ?? item.qtd ?? 1);
+      if (
+        !Number.isFinite(precoAtual) ||
+        precoAtual <= 0 ||
+        !Number.isFinite(quantidade) ||
+        quantidade <= 0
+      )
+        return;
 
       let itemCombina = false;
 
@@ -423,9 +409,11 @@ function calcularDescontoCupomAtendente(cupom, valorBase, itens) {
 
         if (itemCombina) {
           if (cupom.itemGeralModo === "valor") {
-            descontoItem = Number(cupom.itemGeralValor || 0) * quantidade;
+            descontoItem = Math.min(precoAtual, Number(cupom.itemGeralValor || 0)) * quantidade;
           } else if (cupom.itemGeralModo === "porcentagem") {
-            descontoItem = precoAtual * (Number(cupom.itemGeralValor || 0) / 100) * quantidade;
+            descontoItem =
+              Math.min(precoAtual, precoAtual * (Number(cupom.itemGeralValor || 0) / 100)) *
+              quantidade;
           }
         }
       }
@@ -450,6 +438,14 @@ function calcularDescontoCupomAtendente(cupom, valorBase, itens) {
 
           .trim();
 
+        if (
+          !nomeCupomBase ||
+          cupom.itemPrecoPromocional == null ||
+          cupom.itemPrecoPromocional === "" ||
+          !Number.isFinite(Number(cupom.itemPrecoPromocional)) ||
+          Number(cupom.itemPrecoPromocional) < 0
+        )
+          return;
         if (nomeItem.includes(nomeCupomBase)) {
           if (cupomIndustrial) {
             itemCombina = nomeItem.includes("industrial");
@@ -481,7 +477,7 @@ function calcularDescontoCupomAtendente(cupom, valorBase, itens) {
   // SEGURANÇA
   // =========================================
 
-  if (desconto < 0) {
+  if (!Number.isFinite(desconto) || desconto < 0) {
     desconto = 0;
   }
 
@@ -490,7 +486,7 @@ function calcularDescontoCupomAtendente(cupom, valorBase, itens) {
   }
 
   return {
-    desconto,
+    desconto: Math.round(desconto * 100) / 100,
 
     itensElegiveis,
   };
@@ -1582,6 +1578,10 @@ async function salvarPedidoRetiradaAtendente() {
     formas: pedidoRetiradaAtual.formas || [],
 
     origem: "atendente",
+    atendenteNome:
+      typeof localStorage !== "undefined" ? localStorage.getItem("atendenteNome") || "" : "",
+    atendenteId:
+      typeof localStorage !== "undefined" ? localStorage.getItem("atendenteId") || null : null,
 
     status: "Novo",
 
@@ -1600,7 +1600,7 @@ async function salvarPedidoRetiradaAtendente() {
     const docRef =
       typeof criarPedidoAtendenteBeneficiosUI === "function"
         ? await criarPedidoAtendenteBeneficiosUI(pedido)
-        : await db.collection("pedidos").add(pedido);
+        : await db.collection("pedidos").add(patchIndiceFinanceiroOperacao({}, pedido));
 
     await docRef.update({
       id: docRef.id,
@@ -1936,6 +1936,10 @@ async function salvarPedidoEntregaAtendente() {
     formas: pedidoEntregaAtual.formas || [],
 
     origem: "atendente",
+    atendenteNome:
+      typeof localStorage !== "undefined" ? localStorage.getItem("atendenteNome") || "" : "",
+    atendenteId:
+      typeof localStorage !== "undefined" ? localStorage.getItem("atendenteId") || null : null,
 
     status: "Novo",
 
@@ -1954,7 +1958,7 @@ async function salvarPedidoEntregaAtendente() {
     const docRef =
       typeof criarPedidoAtendenteBeneficiosUI === "function"
         ? await criarPedidoAtendenteBeneficiosUI(pedido)
-        : await db.collection("pedidos").add(pedido);
+        : await db.collection("pedidos").add(patchIndiceFinanceiroOperacao({}, pedido));
 
     await docRef.update({
       id: docRef.id,
@@ -3362,7 +3366,7 @@ function iniciarListenerChamadosMesaAtendente() {
 
           // =========================
           // SOMENTE DIA OPERACIONAL
-          // 02H → 02H
+          // 10H → 10H
           // =========================
 
           if (criadoEmMs < janela.inicioMs || criadoEmMs >= janela.fimMs) {
@@ -4112,7 +4116,11 @@ async function areaConsumoLocalRecarregar() {
     if (!mesas.has(numero)) mesas.set(numero, { numero, ocupada: false });
   }
   area.innerHTML =
-    '<div class="mesas-limpeza-acoes-ui"><button type="button" class="mesas-limpar-ui" onclick="limparTodasMesasAtendente()">Limpar todas as mesas</button></div><div class="mesas-atendente-grade">' +
+    '<div class="mesas-limpeza-acoes-ui"><button type="button" class="mesas-limpar-ui" onclick="limparTodasMesasAtendente()">Limpar todas as mesas</button><button type="button" data-desocupar-mesa ' +
+    (typeof modoMesaAntecipadoAtivoUI !== "undefined" && modoMesaAntecipadoAtivoUI
+      ? ""
+      : "hidden") +
+    ' onclick="abrirSelecaoDesocuparMesaUI()">Desocupar mesa</button></div><div class="mesas-atendente-grade">' +
     [...mesas.values()]
       .sort((a, b) => a.numero - b.numero)
       .map(
@@ -4139,6 +4147,8 @@ async function abrirComandaVisual(comandaId) {
   }
 
   const comanda = docComanda.data();
+  if (comanda.pagamentoAntecipado)
+    return abrirResumoPedidoAntecipadoUI(comanda.pedidoOrigemId || comandaId);
   if (comanda.status !== "Aberta") {
     if (typeof limparHistoricoComandaUI === "function") limparHistoricoComandaUI(comandaId);
     if (typeof fecharFluxoAtendenteUI === "function") fecharFluxoAtendenteUI();
@@ -4305,23 +4315,29 @@ async function novaComandaMesa(mesaId) {
 
   const refComanda = db.collection("comandas").doc();
   const batch = db.batch();
-  batch.set(refComanda, {
-    cliente: nomeCliente,
+  batch.set(
+    refComanda,
+    patchIndiceFinanceiroOperacao(
+      {},
+      {
+        cliente: nomeCliente,
 
-    mesa: mesa.numero,
+        mesa: mesa.numero,
 
-    status: "Aberta",
+        status: "Aberta",
 
-    atendenteId,
+        atendenteId,
 
-    atendenteNome,
+        atendenteNome,
 
-    criadoEm: Date.now(),
+        criadoEm: Date.now(),
 
-    itens: [],
+        itens: [],
 
-    valorTotal: 0,
-  });
+        valorTotal: 0,
+      },
+    ),
+  );
 
   batch.update(mesaDoc.ref, {
     ocupada: true,
@@ -4955,6 +4971,7 @@ async function cancelarComandaAtendente(comandaId) {
   }
 }
 async function calcularFidelidadeComandaAtendente(comanda) {
+  const saldo = saldoComandaPagamento(comanda || {});
   // =========================
   // SEM CLIENTE VINCULADO
   // =========================
@@ -4965,9 +4982,9 @@ async function calcularFidelidadeComandaAtendente(comanda) {
 
       descontoFidelidade: 0,
 
-      valorOriginal: Number(comanda?.valorTotal || 0),
+      valorOriginal: saldo,
 
-      valorFinal: Number(comanda?.valorTotal || 0),
+      valorFinal: saldo,
 
       bonusNovoGerado: 0,
 
@@ -4983,7 +5000,7 @@ async function calcularFidelidadeComandaAtendente(comanda) {
   return await calcularFidelidadeClientePagamentoSeparado(
     comanda.clienteId,
 
-    Number(comanda.valorTotal || 0),
+    saldo,
   );
 }
 
@@ -5063,6 +5080,8 @@ async function abrirFechamentoComanda(comandaId) {
   }
 
   const comanda = docComanda.data();
+  if (comanda.pagamentoAntecipado)
+    return abrirResumoPedidoAntecipadoUI(comanda.pedidoOrigemId || comandaId);
 
   // =========================
   // VALOR ORIGINAL
@@ -5074,12 +5093,15 @@ async function abrirFechamentoComanda(comandaId) {
   // CLIENTE / FIDELIDADE
   // =========================
 
+  const saldoAntesBeneficios = saldoComandaPagamento(comanda);
+  const valorQuitado =
+    Math.max(0, centavosOperacao(valorOriginal) - centavosOperacao(saldoAntesBeneficios)) / 100;
   const fidelidade = await calcularFidelidadeComandaAtendente(comanda);
 
   const descontoFidelidade = Number(fidelidade.descontoFidelidade || 0);
 
   const valorFinal = Math.max(
-    valorOriginal - descontoFidelidade,
+    saldoAntesBeneficios - descontoFidelidade,
 
     0,
   );
@@ -5173,6 +5195,7 @@ async function abrirFechamentoComanda(comandaId) {
         </p>
 
 
+        ${valorQuitado > 0 ? `<p>Já quitado: <strong>R$ ${valorQuitado.toFixed(2)}</strong></p><p>Saldo antes dos benefícios: <strong>R$ ${saldoAntesBeneficios.toFixed(2)}</strong></p>` : ""}
         ${htmlBonus}
 
 
@@ -5181,7 +5204,7 @@ async function abrirFechamentoComanda(comandaId) {
             ? `
 
                     <p>
-                        Total após bônus:
+                        Valor a pagar após bônus:
                         <strong>
                             R$ ${valorFinal.toFixed(2)}
                         </strong>
@@ -5250,6 +5273,8 @@ async function abrirPagamentoTudoJunto(comandaId, preservarCupom = false) {
   if (!docComanda.exists) return;
 
   const comanda = docComanda.data();
+  if (comanda.pagamentoAntecipado)
+    return abrirResumoPedidoAntecipadoUI(comanda.pedidoOrigemId || comandaId);
   if ((comanda.pagamentos || []).some((p) => p.id && p.valorQuitado != null)) {
     await abrirPagamentoSaldoJuntoUI(comandaId, comanda);
     return;
@@ -7004,6 +7029,11 @@ async function abrirBeneficiosPagamentoSeparado(
     clienteId,
   );
 
+  const previsao = await calcularFidelidadeClientePagamentoSeparado(
+    clienteId,
+    Number(valorOriginal),
+  );
+  const bonusPrevisto = Number(previsao.descontoFidelidade || 0);
   let htmlCupons = "";
 
   if (cuponsPagamentoSeparadoAtuais.length === 0) {
@@ -7091,13 +7121,14 @@ async function abrirBeneficiosPagamentoSeparado(
 
 
         <p>
-            Valor selecionado:
+            Valor antes dos benefícios:
             <strong>
                 R$ ${Number(valorOriginal).toFixed(2)}
             </strong>
         </p>
 
 
+        ${bonusPrevisto > 0 ? `<p>Bônus fidelidade: <strong>− R$ ${bonusPrevisto.toFixed(2)}</strong></p><p>A pagar sem cupom: <strong>R$ ${Math.max(0, Number(valorOriginal) - bonusPrevisto).toFixed(2)}</strong></p>` : ""}
         ${
           clienteId
             ? `
@@ -8327,6 +8358,7 @@ function fecharComandaNaLista(areaDestinoId) {
 document.addEventListener("DOMContentLoaded", async () => {
   if (!document.getElementById("area-chamados-mesa-atendente")) return;
   if (typeof inicializacaoEquipeProtegidaUI !== "undefined") await inicializacaoEquipeProtegidaUI;
+  if (document.body?.classList.contains("ambiente-local-pagina-ui")) return;
   if (
     typeof equipeProtegidaAtivaUI === "function" &&
     equipeProtegidaAtivaUI() &&

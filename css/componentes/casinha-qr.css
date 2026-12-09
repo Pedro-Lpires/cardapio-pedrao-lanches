@@ -1,0 +1,255 @@
+/* Casinha e navegação do autoatendimento protegido. */
+#area-autoatendimento:has(.auto-abas-fixas) {
+  padding-bottom: calc(72px + env(safe-area-inset-bottom));
+}
+#area-autoatendimento:has(.auto-total-carrinho:not([hidden])) {
+  padding-bottom: calc(128px + env(safe-area-inset-bottom));
+}
+.auto-abas-fixas {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 1100;
+  background: #191515;
+  border-top: 1px solid #513a3e;
+}
+.auto-abas-mesa {
+  width: min(100%, 430px);
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 5px 12px max(5px, env(safe-area-inset-bottom));
+}
+.auto-abas-mesa button {
+  margin: 0;
+  padding: 4px;
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: #fff;
+  font-size: 21px;
+  box-shadow: none;
+}
+.auto-abas-mesa button[aria-pressed="true"] {
+  border-color: #694044;
+  background: #392226;
+}
+#area-autoatendimento .auto-total-carrinho {
+  position: absolute;
+  inset: auto auto calc(100% + 10px) 50%;
+  transform: translateX(-50%);
+  width: auto;
+  min-height: 44px;
+  min-width: 176px;
+  max-width: calc(100% - 28px);
+  margin: 0;
+  padding: 6px 16px;
+  border: 2px solid #27ae60;
+  border-radius: 999px;
+  background: #2ecc71;
+  color: #10291a;
+  box-shadow: 0 4px 12px #0006;
+  font-size: 1rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.auto-minha-mesa {
+  width: min(100%, 430px);
+  margin-inline: auto;
+  padding: 18px 16px 28px;
+  color: #f9f5f3;
+}
+.auto-minha-mesa-topo {
+  margin: 0 0 14px;
+  text-align: center;
+}
+.auto-minha-mesa-topo img {
+  display: block;
+  width: 88px;
+  height: 88px;
+  margin: 0 auto 6px;
+  object-fit: contain;
+}
+.auto-minha-mesa .auto-minha-mesa-topo h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font:
+    700 1.65rem Georgia,
+    serif;
+  text-transform: none;
+}
+.auto-minha-mesa-topo p {
+  margin: 5px 0 0;
+  color: #ddd;
+  overflow-wrap: anywhere;
+}
+.auto-minha-mesa-saldo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid #574143;
+  border-radius: 12px;
+  background: #241a1b;
+}
+.auto-minha-mesa-saldo strong {
+  font-size: 1.2rem;
+  white-space: nowrap;
+}
+.auto-minha-mesa-acoes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.auto-minha-mesa-acoes:not(:has([data-pedir-conta])) {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+.auto-minha-mesa-acoes button,
+.auto-minha-mesa .auto-mesa-pagamento {
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 12px;
+  font-size: 0.95rem;
+  line-height: 1.25;
+}
+.auto-minha-mesa-acoes:not(:has([data-pedir-conta])) .auto-mesa-chamado {
+  padding-inline: 18px;
+}
+.auto-minha-mesa-acoes .auto-mesa-chamado:not(.chamado-enviado) {
+  border: 1px solid #f33742;
+  background: #231d1d;
+}
+.auto-minha-mesa .auto-mesa-pagamento {
+  width: 100%;
+  margin-top: 12px;
+}
+.auto-minha-mesa-pedidos {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+.auto-minha-mesa-pedidos h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.auto-minha-mesa-pedidos article,
+.auto-minha-mesa-pedidos .auto-mesa-sem-pedidos {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #383333;
+  border-radius: 12px;
+  background: #202020;
+}
+.auto-minha-mesa-pedidos .auto-mesa-sem-pedidos {
+  text-align: center;
+  color: #ddd;
+}
+.auto-minha-mesa-pedidos article header,
+.auto-minha-mesa-pedidos li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.auto-minha-mesa-pedidos article header span {
+  text-align: right;
+  color: #ffce8e;
+  font-size: 0.8rem;
+}
+.auto-minha-mesa-pedidos article header .auto-mesa-pago {
+  color: #a8edbe;
+}
+.auto-minha-mesa-pedidos ul {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.auto-minha-mesa-pedidos li strong {
+  white-space: nowrap;
+}
+
+dialog.auto-dialogo-mesa {
+  width: min(430px, calc(100% - 26px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid #645354;
+  border-radius: 15px;
+  background: #1d1b1b;
+  color: #faf5f5;
+}
+.auto-dialogo-mesa::backdrop {
+  background: #000a;
+}
+.auto-dialogo-mesa > header {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) 68px;
+  align-items: center;
+  gap: 6px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 12px;
+  border-bottom: 1px solid #45383a;
+  background: #1d1b1b;
+}
+.auto-dialogo-mesa > header h2 {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: center;
+  text-transform: none;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+.auto-dialogo-mesa > header button {
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px;
+  border-radius: 10px;
+  color: #fff;
+}
+.auto-dialogo-mesa > header .auto-mesa-voltar {
+  grid-column: 1;
+  grid-row: 1;
+  border: 1px solid #f33742;
+  background: #261b1d;
+  font-size: 0.84rem;
+  font-weight: bold;
+  white-space: nowrap;
+}
+.auto-dialogo-mesa > header .auto-mesa-fechar {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  width: 44px;
+  border: 1px solid #705157;
+  background: #332327;
+  font-size: 1.35rem;
+}
+.auto-dialogo-mesa-conteudo {
+  padding: 14px;
+}
+.auto-mesa-opcoes-conta {
+  display: grid;
+  gap: 8px;
+}
+.auto-mesa-opcoes-conta button {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 10px;
+}

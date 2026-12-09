@@ -264,7 +264,12 @@ async function salvarEdicaoPedidoTransacaoUI(id, original, rascunho) {
       };
     Object.assign(patch, fidelidade.patch);
     // O vínculo e os identificadores são preservados; a produção é conferida separadamente.
-    t.update(ref, patch);
+    t.update(
+      ref,
+      typeof patchIndiceFinanceiroOperacao === "function"
+        ? patchIndiceFinanceiroOperacao(atual, patch)
+        : patch,
+    );
     salvarRank();
     beneficio.salvar();
     fidelidade.salvar();
@@ -289,6 +294,7 @@ async function abrirEditorPedidoUI(id, opcoes = {}) {
     const doc = await db.collection("pedidos").doc(id).get();
     if (!doc.exists) throw Error("Pedido não encontrado.");
     let original = doc.data();
+    if (original.pagamentoAntecipado) return abrirResumoPedidoAntecipadoUI(id);
     if (original.mesa || original.comandaId || original.vinculadoComanda)
       throw Error("Edite este pedido pela comanda da mesa vinculada.");
     let p = clonarEdicaoPedidoUI(original);

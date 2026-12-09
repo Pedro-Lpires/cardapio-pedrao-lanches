@@ -182,7 +182,7 @@ async function iniciarAcessoPaginaEquipeUI(pagina = location.pathname.split("/")
   try {
     if (!(await acessoEquipeDisponivelUI())) {
       if (typeof ambienteLocalSemServidorUI === "function" && ambienteLocalSemServidorUI())
-        abrirAmbienteLocalEquipeUI();
+        abrirAmbienteLocalEquipeUI(pagina);
       return;
     }
     const perfil = await restaurarEquipeProtegidaUI();

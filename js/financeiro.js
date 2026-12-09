@@ -6,6 +6,19 @@
 let financeiroLiberado = false;
 let dadosFinanceiro = [];
 let graficoFinanceiro = null;
+let versaoConsultaFinanceiroUI = 0;
+let catalogoConsultaFinanceiroUI = null;
+function carregarCatalogoConsultaFinanceiroUI() {
+  if (!catalogoConsultaFinanceiroUI)
+    catalogoConsultaFinanceiroUI = db
+      .collection("produtos")
+      .get()
+      .catch((e) => {
+        catalogoConsultaFinanceiroUI = null;
+        throw e;
+      });
+  return catalogoConsultaFinanceiroUI;
+}
 async function hashSenhaFinanceiro(senha, salt) {
   const buffer = await crypto.subtle.digest(
     "SHA-256",
@@ -42,7 +55,7 @@ async function entrarFinanceiro() {
     document.getElementById("senha-financeiro").value = "";
     document.getElementById("financeiro-login").hidden = true;
     document.getElementById("financeiro-conteudo").hidden = false;
-    const agora = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const agora = new Date(Date.now() - 10 * 60 * 60 * 1000);
     document.getElementById("dia-financeiro").value = diaCuiabaFinanceiro(agora);
     await carregarFinanceiro();
   } catch (e) {
@@ -54,7 +67,7 @@ async function liberarFinanceiroProtegidoUI() {
   document.getElementById("financeiro-login").hidden = true;
   document.getElementById("financeiro-conteudo").hidden = false;
   document.getElementById("dia-financeiro").value = diaCuiabaFinanceiro(
-    new Date(Date.now() - 2 * 60 * 60 * 1000),
+    new Date(Date.now() - 10 * 60 * 60 * 1000),
   );
   await carregarFinanceiro();
 }
@@ -69,23 +82,35 @@ function diaCuiabaFinanceiro(data) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 function diaOperacionalFinanceiro(ms) {
-  return diaCuiabaFinanceiro(new Date(Number(ms) - 2 * 60 * 60 * 1000));
+  return diaCuiabaFinanceiro(new Date(Number(ms) - 10 * 60 * 60 * 1000));
 }
 async function carregarFinanceiro() {
   if (!financeiroLiberado) return;
+  const versao = ++versaoConsultaFinanceiroUI;
+  if (typeof invalidarHistoricoFinanceiroUI === "function") invalidarHistoricoFinanceiroUI();
   const dia = document.getElementById("dia-financeiro").value;
   if (!dia) return;
   const tipo = document.getElementById("periodo-financeiro").value;
   const periodo = limitesPeriodoFinanceiro(dia, tipo);
   const status = document.getElementById("financeiro-status");
+  dadosFinanceiro = [];
+  document.getElementById("financeiro-resumo").innerHTML = "";
+  document.getElementById("financeiro-lancamentos").innerHTML = "";
+  if (graficoFinanceiro) {
+    graficoFinanceiro.destroy();
+    graficoFinanceiro = null;
+  }
   status.innerHTML = htmlCarregandoUI("Carregando relatório…");
   try {
-    const [pedidos, comandas, produtos, fechamento] = await Promise.all([
-      db.collection("pedidos").get(),
-      db.collection("comandas").get(),
-      db.collection("produtos").get(),
+    const documentos = await consultarPeriodoIndiceFinanceiroUI(db, periodo);
+    const [produtos, fechamento] = await Promise.all([
+      carregarCatalogoConsultaFinanceiroUI(),
       db.collection("fechamentosFinanceiros").doc(chaveFechamentoFinanceiro(tipo, dia)).get(),
     ]);
+    const [pedidos, comandas] = documentos;
+    if (versao !== versaoConsultaFinanceiroUI) return;
+    if (typeof prepararPedidosHistoricoFinanceiroUI === "function")
+      prepararPedidosHistoricoFinanceiroUI(pedidos.docs, comandas.docs, periodo);
     dadosFinanceiro = [];
     const dentro = (ms) => Number(ms) >= periodo.inicio && Number(ms) < periodo.fim;
     const locais = new Set(comandas.docs.map((d) => d.data().pedidoOrigemId).filter(Boolean));
@@ -215,8 +240,23 @@ async function carregarFinanceiro() {
         })
         .join("") || "<p>Nenhuma solicitação.</p>";
     status.textContent = "Período: " + periodo.rotulo + ".";
+    if (documentos.semData)
+      status.textContent += ` Atenção: ${documentos.semData} registro(s) antigo(s) sem data não podem ser atribuídos a um período.`;
   } catch (e) {
+    if (versao !== versaoConsultaFinanceiroUI) return;
     status.textContent = "Falha ao carregar: " + e.message;
+    if (e.preparacaoFinanceiro) {
+      let botao = document.getElementById("preparar-historico-financeiro");
+      if (!botao) {
+        botao = document.createElement("button");
+        botao.id = "preparar-historico-financeiro";
+        botao.type = "button";
+        botao.textContent = "Preparar histórico financeiro";
+        botao.onclick = prepararHistoricoFinanceiroUI;
+        status.after(botao);
+      }
+      botao.hidden = false;
+    }
   }
 }
 async function salvarFechamentoFinanceiro() {

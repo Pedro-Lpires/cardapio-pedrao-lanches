@@ -30,7 +30,11 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
         const d = JSON.parse(opcoes.body);
         chamadas.push(d);
         assert.equal(opcoes.credentials, "omit");
-        assert.equal(opcoes.headers.Authorization, usuario ? "Bearer token-cliente" : undefined);
+        const precisaConta = ["iniciar", "enviar", "revisar", "vincular"].includes(d.acao);
+        assert.equal(
+          opcoes.headers.Authorization,
+          usuario && precisaConta ? "Bearer token-cliente" : undefined,
+        );
         return {
           ok: true,
           json: async () =>
@@ -54,6 +58,7 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
   assert.equal((await ui.retomar(2)).sessao, null, "Outra mesa tem sua própria visita");
   usuario = { uid: "cliente", getIdToken: async () => "token-cliente" };
   await ui.enviar(1, [{ produtoId: "lanche", quantidade: 1 }], 25);
+  assert.match(chamadas.at(-1).chaveEnvio, /^[a-f0-9]{64}$/);
   assert.deepEqual(tokens[0], ["token-visita", "uid-visita"]);
   await ui.solicitar(1, "atendente", true);
   assert.equal(

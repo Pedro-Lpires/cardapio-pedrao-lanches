@@ -2,6 +2,7 @@ const { criarDbOperacaoRest } = require("./operacao-firestore-rest.cjs");
 const { obterPlataformaAcesso } = require("./recuperacao-runtime.cjs");
 const { obterServicoPedidoPublico, criarLimitadorPedido } = require("./pedido-publico-runtime.cjs");
 const { criarServicoMesaPublica } = require("./mesa-publica.cjs");
+const { pagamentosOnlineConfigurados } = require("./pagamentos-online-runtime.cjs");
 let servico;
 function obterServicoMesaPublica() {
   if (servico) return servico;
@@ -27,6 +28,7 @@ function obterServicoMesaPublica() {
     db,
     auth,
     pedidos: obterServicoPedidoPublico(),
+    onlinePronto: pagamentosOnlineConfigurados,
     consumirTentativa: criarLimitadorPedido(db, {
       colecao: "authTentativasMesa",
       limites: [600, 300, 100],

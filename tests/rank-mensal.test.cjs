@@ -187,8 +187,9 @@ const nivel = (meses, data = "2026-11-15T12:00:00-04:00") =>
   });
   ref = c.db.collection("comandas").doc("c");
   let comanda = (await ref.get()).data();
-  const pa = pagamento("a1", 200, { clienteId: "a" }),
-    pb = pagamento("b1", 100, { clienteId: "b" });
+  // O gerador importado usa o relógio real; este cenário pertence a novembro.
+  const pa = pagamento("a1", 200, { clienteId: "a", pagoEm: agora }),
+    pb = pagamento("b1", 100, { clienteId: "b", pagoEm: agora });
   await c.salvarPagamentoSeparadoAtomico(ref, comanda, pa, patch(comanda, pa), []);
   comanda = (await ref.get()).data();
   await c.salvarPagamentoSeparadoAtomico(ref, comanda, pb, patch(comanda, pb), []);

@@ -4,6 +4,11 @@
  * Organização e caminhos: consulte GUIA-DO-CODIGO.md.
  */
 /* Ferramentas compartilhadas de pagamento, produção e impressão. */
+function patchIndiceFinanceiroOperacao(anterior, patch) {
+  return typeof diasIndiceFinanceiroUI === "function"
+    ? { ...patch, diasConsultaFinanceiro: diasIndiceFinanceiroUI({ ...anterior, ...patch }) }
+    : patch;
+}
 const escaparOperacao = (valor) =>
   String(valor ?? "").replace(
     /[&<>"']/g,
@@ -359,7 +364,7 @@ async function salvarPedidoComCupomOperacao(ref, pedido) {
       typeof prepararBeneficioEntregaUI === "function"
         ? await prepararBeneficioEntregaUI(t, pedido, "reservar")
         : { patch: {}, salvar: () => {} };
-    t.set(ref, { ...pedido, ...beneficio.patch });
+    t.set(ref, patchIndiceFinanceiroOperacao({}, { ...pedido, ...beneficio.patch }));
     registrarUso();
     beneficio.salvar();
   });
@@ -377,9 +382,17 @@ function lotePagamentoCupomOperacao(codigo, clienteId, comandaRef) {
       const atual = await t.get(comandaRef);
       if (!atual.exists || atual.data().status !== "Aberta")
         throw Error("Esta comanda já foi encerrada.");
+      if (atual.data().pagamentoAntecipado)
+        throw Error("Abra a comanda novamente para conferir o pagamento online.");
       const patchCupom =
         escritas.find(([modo, ref]) => modo === "update" && ref.path === comandaRef.path)?.[2] ||
         {};
+      if (
+        atual.data().sessaoAutoatendimentoId &&
+        patchCupom.valorOriginal != null &&
+        centavosOperacao(atual.data().valorTotal) !== centavosOperacao(patchCupom.valorOriginal)
+      )
+        throw Error("Os itens mudaram. Reabra o pagamento para conferir o total.");
       const registrarUso = await prepararUsoCupomAtomicoOperacao(
         t,
         codigo,
@@ -399,7 +412,16 @@ function lotePagamentoCupomOperacao(codigo, clienteId, comandaRef) {
             )
           : () => {};
       for (const [modo, ref, dados] of escritas)
-        t[modo](ref, ...(modo === "delete" ? [] : [dados]));
+        t[modo](
+          ref,
+          ...(modo === "delete"
+            ? []
+            : [
+                ref.path === comandaRef.path
+                  ? patchIndiceFinanceiroOperacao(atual.data(), dados)
+                  : dados,
+              ]),
+        );
       registrarUso();
       salvarRank();
     });
@@ -433,6 +455,8 @@ async function salvarPagamentoSeparadoAtomico(ref, anterior, pagamento, atualiza
     );
     if (!atual.exists || atual.data().status !== "Aberta")
       throw Error("A comanda já foi encerrada.");
+    if (atual.data().pagamentoAntecipado)
+      throw Error("Abra a comanda novamente para conferir o pagamento online.");
     if (
       cupomRef &&
       (!cupom.exists ||
@@ -447,6 +471,22 @@ async function salvarPagamentoSeparadoAtomico(ref, anterior, pagamento, atualiza
       centavosOperacao(pagamento.valorOriginal) < centavosOperacao(cupom.data().pedidoMinimo)
     )
       throw Error("Esta parte não atinge mais a compra mínima do cupom.");
+    if (
+      cupom?.exists &&
+      !cupom.data().rankRegra &&
+      typeof calcularDescontoCupomAtendente === "function"
+    ) {
+      const calculado = calcularDescontoCupomAtendente(
+        cupom.data(),
+        pagamento.valorOriginal,
+        itens,
+      );
+      if (
+        calculado.desconto <= 0 ||
+        centavosOperacao(calculado.desconto) !== centavosOperacao(pagamento.descontoCupom)
+      )
+        throw Error("O cupom não é válido para os itens desta parte. Reabra os benefícios.");
+    }
     if (
       serializarOperacao(atual.data().pagamentos || []) !==
       serializarOperacao(anterior.pagamentos || [])
@@ -518,6 +558,7 @@ async function salvarPagamentoSeparadoAtomico(ref, anterior, pagamento, atualiza
     registrarUso();
     t.update(ref, {
       ...atualizacao,
+      ...patchIndiceFinanceiroOperacao(atual.data(), atualizacao),
       valorPago,
       valorQuitado,
       saldoPendente,
@@ -1695,6 +1736,10 @@ async function registrarRecebimentoPedidoOperacao(id, retirar, conferido) {
       /cancelad/i.test(p.status || "")
     )
       throw Error("Este pedido não está disponível para recebimento. Confira a comanda vinculada.");
+    if (p.pagamentoAntecipado && !p.pagamentoConfirmado)
+      throw Error(
+        "Receba este pedido em Pagamentos pendentes para manter o saldo e a confirmação da cozinha.",
+      );
     if (retirar && p.tipo !== "Retirada") throw Error("Este pedido não é de retirada.");
     if (p.beneficiosConferirPagamento)
       throw Error("Confira a divisão do pagamento em Editar antes de confirmar o recebimento.");
@@ -1780,7 +1825,10 @@ async function registrarRecebimentoPedidoOperacao(id, retirar, conferido) {
       typeof prepararFidelidadeCheckoutUI === "function"
         ? await prepararFidelidadeCheckoutUI(t, p, { ...p, ...patch })
         : { patch: {}, salvar: () => {} };
-    t.update(ref, { ...patch, ...beneficio.patch, ...fidelidade.patch });
+    t.update(
+      ref,
+      patchIndiceFinanceiroOperacao(p, { ...patch, ...beneficio.patch, ...fidelidade.patch }),
+    );
     salvarRank();
     beneficio.salvar();
     fidelidade.salvar();
@@ -1826,9 +1874,9 @@ function janelaOperacionalOperacao(agora = Date.now()) {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date(agora - 2 * 3600000));
+  }).formatToParts(new Date(agora - 10 * 3600000));
   const get = (k) => p.find((x) => x.type === k).value;
-  const inicio = Date.parse(`${get("year")}-${get("month")}-${get("day")}T02:00:00-04:00`);
+  const inicio = Date.parse(`${get("year")}-${get("month")}-${get("day")}T10:00:00-04:00`);
   return { inicio, fim: inicio + 86400000 };
 }
 let corteManualProducaoOperacao = 0,
@@ -2057,6 +2105,8 @@ async function confirmarProducaoOperacao(colecao, id, automatico = false, reenvi
       if (!doc.exists || doc.data().cancelado || /cancelad/i.test(doc.data().status || ""))
         throw Error("Pedido indisponível.");
       const r = doc.data();
+      if (r.pagamentoAntecipado && !r.pagamentoConfirmado)
+        throw Error("Este pedido aguarda a quitação antes de entrar na cozinha.");
       if (Number(r.cozinhaEnvioRevisao || 0) !== Number(dadosOrigem.cozinhaEnvioRevisao || 0))
         throw Error(
           "A fila foi atualizada durante o envio. Envie novamente para conferir os itens pendentes.",
@@ -2234,18 +2284,23 @@ async function solicitarDocumentoClienteOperacao(colecao, id) {
   if (![11, 14].includes(digitos.length))
     return avisoOperacao("Informe CPF com 11 dígitos ou CNPJ com 14 dígitos.");
   try {
-    await db
-      .collection(colecao)
-      .doc(id)
-      .update({
-        solicitacaoFiscal: {
-          nome: nome.trim(),
-          documento: digitos,
-          pessoa: digitos.length === 11 ? "fisica" : "juridica",
-          status: "pendente",
-          solicitadaEm: Date.now(),
-        },
-      });
+    const ref = db.collection(colecao).doc(id);
+    await db.runTransaction(async (t) => {
+      const atual = await t.get(ref);
+      if (!atual.exists) throw Error("Pedido não encontrado.");
+      t.update(
+        ref,
+        patchIndiceFinanceiroOperacao(atual.data(), {
+          solicitacaoFiscal: {
+            nome: nome.trim(),
+            documento: digitos,
+            pessoa: digitos.length === 11 ? "fisica" : "juridica",
+            status: "pendente",
+            solicitadaEm: Date.now(),
+          },
+        }),
+      );
+    });
     avisoOperacao("Dados guardados para emissão pelo responsável fiscal.");
   } catch (e) {
     avisoOperacao("Não foi possível guardar os dados: " + e.message);

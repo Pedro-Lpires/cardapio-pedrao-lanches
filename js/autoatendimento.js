@@ -67,11 +67,11 @@ function obterJanelaDiaOperacional() {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date(Date.now() - 2 * 3600000));
+  }).formatToParts(new Date(Date.now() - 10 * 3600000));
   const dia = ["year", "month", "day"]
     .map((tipo) => partes.find((p) => p.type === tipo).value)
     .join("-");
-  const inicioMs = Date.parse(dia + "T02:00:00-04:00");
+  const inicioMs = Date.parse(dia + "T10:00:00-04:00");
   return { inicioMs, fimMs: inicioMs + 86400000 };
 }
 
@@ -250,7 +250,7 @@ function mostrarIdentificacaoAutoatendimento() {
             </h2>
 
             <div class="auto-identificacao-mago-ui" aria-hidden="true">
-                <img src="images/personagens-pedrao/mago-apontando-baixo.webp" width="800" height="1200" alt="" decoding="async">
+                <img src="images/personagens-pedrao/ui/mago-identificacao-qr.webp" width="420" height="286" alt="" decoding="async">
             </div>
 
             <h3>
@@ -274,6 +274,7 @@ function mostrarIdentificacaoAutoatendimento() {
 
             <button
                 type="button"
+                id="btn-comecar-auto"
                 onclick="
                     criarSessaoAutoatendimento()
                 "
@@ -284,6 +285,7 @@ function mostrarIdentificacaoAutoatendimento() {
         </div>
 
     `;
+  return document.getElementById("nome-autoatendimento");
 }
 async function criarSessaoAutoatendimento(clienteSalvo = null) {
   if (typeof mesaProtegidaUI !== "undefined" && (await mesaProtegidaUI.ativo()))
@@ -412,7 +414,13 @@ async function criarSessaoAutoatendimento(clienteSalvo = null) {
     alert("Não foi possível iniciar o atendimento.");
   }
 }
-async function mostrarSessaoAutoatendimento() {
+async function mostrarSessaoAutoatendimento(abaInicial) {
+  document.body?.classList.remove("auto-pagamento-ativo-ui");
+  try {
+    if (typeof sessionStorage !== "undefined" && sessaoAutoatendimentoAtual)
+      sessaoAutoatendimentoAtual.atendenteChamado =
+        sessionStorage.getItem("pedrao-chamado-mesa:" + sessaoAutoatendimentoAtual.id) === "1";
+  } catch {}
   const area = document.getElementById("area-autoatendimento");
 
   if (!area) {
@@ -424,7 +432,8 @@ async function mostrarSessaoAutoatendimento() {
   // JÁ ENVIOU O PRIMEIRO PEDIDO
   // =========================
 
-  if (sessaoAutoatendimentoAtual.pedidoEnviado === true) {
+  const casinhaAtiva = Array.isArray(sessaoAutoatendimentoAtual.pedidosMesa);
+  if (!casinhaAtiva && sessaoAutoatendimentoAtual.pedidoEnviado === true) {
     mostrarPosPedidoAutoatendimento();
 
     return;
@@ -437,6 +446,7 @@ async function mostrarSessaoAutoatendimento() {
   area.innerHTML = `
 
         <div
+            id="superficie-cardapio-auto"
             style="
                 padding-bottom:90px;
             "
@@ -486,7 +496,6 @@ async function mostrarSessaoAutoatendimento() {
     >
         ${sessaoAutoatendimentoAtual.nome}
     </strong>
-    👋
 </p>
 
 
@@ -494,9 +503,7 @@ async function mostrarSessaoAutoatendimento() {
 
 
    
-    <h2>
-        Cardápio
-    </h2>
+    <div class="auto-titulo-cardapio"><h2>Cardápio</h2><button type="button" class="auto-chamar-discreto ${sessaoAutoatendimentoAtual.atendenteChamado ? "chamado-enviado" : ""}" data-chamar-atendente aria-label="Chamar atendente" onclick="chamarAtendenteAuto()">👋</button></div>
 
 </div>
 <div
@@ -657,7 +664,10 @@ async function mostrarSessaoAutoatendimento() {
         <!-- FOOTER -->
         <!-- ========================= -->
 
-        <div
+        ${
+          casinhaAtiva
+            ? htmlAbasMesaAutoUI()
+            : `<div
             style="
                 position:fixed;
                 left:0;
@@ -691,17 +701,37 @@ async function mostrarSessaoAutoatendimento() {
         </span>
     </button>
 
-</div>
+</div>`
+        }
 
     `;
   atualizarIconeLoginAuto();
+  if (casinhaAtiva) {
+    mostrarAbaMesaAutoUI(
+      abaInicial ||
+        (sessaoAutoatendimentoAtual.pedidoEnviado && !sessaoAutoatendimentoAtual.editandoPagamento
+          ? "mesa"
+          : "cardapio"),
+      false,
+    );
+    if (sessaoAutoatendimentoAtual.pedidoEnviado && !sessaoAutoatendimentoAtual.editandoPagamento)
+      acompanharSessaoEnviadaAutoUI();
+    const pendente = pedidoPendenteCasinhaAutoUI();
+    if (
+      !abaInicial &&
+      pendente &&
+      !pendente.aguardandoBalcao &&
+      !sessaoAutoatendimentoAtual.editandoPagamento
+    )
+      mostrarPagamentoCasinhaAutoUI();
+  }
 
   for (const categoria of ["lanches", "combos", "batatas", "bebidas"]) {
     document.getElementById("lista-auto-" + categoria).innerHTML =
       htmlCarregandoUI("Buscando cardápio…");
   }
-  await carregarAdicionaisAutoatendimento();
-  await carregarCardapioAutoatendimento();
+  const adicionaisProntos = carregarAdicionaisAutoatendimento();
+  await carregarCardapioAutoatendimento(adicionaisProntos);
 }
 
 async function carregarAdicionaisAutoatendimento() {
@@ -729,9 +759,11 @@ async function carregarAdicionaisAutoatendimento() {
     console.error("Erro ao carregar adicionais:", erro);
   }
 }
-async function carregarCardapioAutoatendimento() {
+async function carregarCardapioAutoatendimento(adicionaisProntos) {
   try {
     const snap = await db.collection("produtos").where("ativo", "==", true).get();
+    // Os pedidos saem juntos, mas os cards só abrem com os acréscimos disponíveis.
+    await adicionaisProntos;
 
     produtosAutoatendimento = [];
 
@@ -2741,6 +2773,9 @@ async function confirmarEnvioPedidoAuto() {
           // =========================
 
           criadoEm: agoraMs,
+          ...(typeof diasIndiceFinanceiroUI === "function"
+            ? { diasConsultaFinanceiro: diasIndiceFinanceiroUI({ criadoEmMs: agoraMs }) }
+            : {}),
 
           criadoEmIso: agoraIso,
         },
@@ -2843,6 +2878,9 @@ async function confirmarEnvioPedidoAuto() {
           data: agoraIso,
 
           dataMs: agoraMs,
+          ...(typeof diasIndiceFinanceiroUI === "function"
+            ? { diasConsultaFinanceiro: diasIndiceFinanceiroUI({ dataMs: agoraMs }) }
+            : {}),
         },
       );
 
@@ -3937,7 +3975,120 @@ function atualizarIconeLoginAuto() {
   }
 }
 
+function htmlAbasMesaAutoUI() {
+  return `<section class="auto-minha-mesa" id="superficie-mesa-auto" hidden></section>
+    <div class="auto-abas-fixas">
+      <button type="button" id="btn-enviar-pedido-auto" class="auto-total-carrinho" onclick="abrirResumoPedidoAuto()" hidden>
+        <span aria-hidden="true">🛒</span> <span id="valor-carrinho-casinha-auto"></span>
+      </button>
+      <nav aria-label="Autoatendimento" class="auto-abas-mesa">
+        <button type="button" id="aba-cardapio-auto" aria-label="Cardápio" aria-pressed="true" title="Cardápio" onclick="mostrarAbaMesaAutoUI('cardapio')"><span aria-hidden="true">🍔</span></button>
+        <button type="button" id="aba-mesa-auto" aria-label="Minha mesa" aria-pressed="false" title="Minha mesa" onclick="mostrarAbaMesaAutoUI('mesa')"><span aria-hidden="true">🏠</span></button>
+      </nav>
+    </div>`;
+}
+
+function pedidoPendenteCasinhaAutoUI() {
+  const sessao = sessaoAutoatendimentoAtual;
+  const id = sessao?.pedidoId;
+  if (!id) return null;
+  return (sessao.pedidosMesa || []).find(
+    (pedido) =>
+      pedido.id === id &&
+      !pedido.cancelado &&
+      !pedido.pagamentoConfirmado &&
+      (sessao.pagamentoAntecipado || pedido.onlineContaMesa || pedido.aguardandoBalcao),
+  );
+}
+
+function desenharCasinhaAutoUI() {
+  const painel = document.getElementById("superficie-mesa-auto");
+  const s = sessaoAutoatendimentoAtual;
+  if (!painel || painel.hidden || !s) return;
+  const pedidos = (s.pedidosMesa || []).filter((p) => !p.cancelado);
+  const saldo = Number(s.saldoMesa || 0);
+  const pago = Number(s.totalPagoMesa || 0);
+  const pendente = pedidoPendenteCasinhaAutoUI();
+  const solicitarConta = !s.pagamentoAntecipado && saldo > 0;
+  painel.innerHTML = `<header class="auto-minha-mesa-topo">
+    <img src="images/personagens-pedrao/ui/mago-tranquilo.webp" alt="" width="88" height="88" decoding="async">
+    <h2>Mesa ${Number(s.mesaNumero)}</h2><p>${pedidos.length ? "Comanda de " : ""}${escaparOperacao(s.nome || "Cliente")}</p>
+  </header>
+  ${pedidos.length ? `<div class="auto-minha-mesa-saldo"><span>${saldo > 0 ? (s.pagamentoAntecipado ? "Falta pagar" : "Em aberto") : "Total pago"}</span><strong>${moedaOperacao(saldo > 0 ? saldo : pago)}</strong></div>` : ""}
+  <div class="auto-minha-mesa-acoes">
+    <button type="button" class="auto-mesa-chamado ${s.atendenteChamado ? "chamado-enviado" : ""}" data-chamar-atendente onclick="chamarAtendenteAuto()">Chamar atendente</button>
+    ${solicitarConta ? '<button type="button" data-pedir-conta onclick="pedirContaCasinhaAutoUI()">Pedir a conta</button>' : ""}
+  </div>
+  ${pendente ? `<button type="button" class="auto-mesa-pagamento" onclick="mostrarPagamentoCasinhaAutoUI()">${pendente.aguardandoBalcao ? "Aguardando pagamento no balcão · Ver" : "Continuar pagamento"}</button>` : ""}
+  <section class="auto-minha-mesa-pedidos" aria-labelledby="auto-mesa-pedidos-titulo"><h3 id="auto-mesa-pedidos-titulo">Pedidos enviados</h3>
+    ${
+      pedidos.length
+        ? pedidos
+            .map(
+              (p) => `<article>
+      <header><strong>Pedido${Number(p.numero) > 0 ? ` ${Number(p.numero)}` : ""}</strong><span class="${p.pagamentoConfirmado ? "auto-mesa-pago" : ""}">${p.pagamentoConfirmado ? "✓ Pago" : p.enviadoCozinhaEmMs ? "Enviado à cozinha" : "Aguardando pagamento"}</span></header>
+      <ul>${(p.itens || []).map((i) => `<li><span>${Number(i.quantidade || i.qtd || 1)} ${escaparOperacao(i.nome || "Item")}</span><strong>${moedaOperacao(i.subtotal || 0)}</strong></li>`).join("")}</ul>
+    </article>`,
+            )
+            .join("")
+        : '<p class="auto-mesa-sem-pedidos">Nenhum item enviado ainda.</p>'
+    }
+  </section>`;
+}
+
+let leituraCasinhaAutoUI;
+let ultimaLeituraCasinhaAutoUI = 0;
+async function atualizarCasinhaAutoUI(forcar = false) {
+  const atual = sessaoAutoatendimentoAtual;
+  if (!atual?.pedidoEnviado || typeof mesaProtegidaUI?.minhaMesa !== "function") return;
+  if (leituraCasinhaAutoUI) return leituraCasinhaAutoUI;
+  if (!forcar && Date.now() - ultimaLeituraCasinhaAutoUI < 20000) return;
+  ultimaLeituraCasinhaAutoUI = Date.now();
+  leituraCasinhaAutoUI = (async () => {
+    try {
+      const dados = await mesaProtegidaUI.minhaMesa(atual.mesaNumero);
+      if (sessaoAutoatendimentoAtual !== atual) return;
+      if (dados.sessaoEncerrada) return mostrarAtendimentoEncerradoAutoUI();
+      if (dados.sessao) {
+        sessaoAutoatendimentoAtual = { ...atual, ...dados.sessao };
+        desenharCasinhaAutoUI();
+      }
+    } catch (erro) {
+      if (erro.status === 410 && sessaoAutoatendimentoAtual === atual)
+        mostrarAtendimentoEncerradoAutoUI();
+    } finally {
+      leituraCasinhaAutoUI = null;
+    }
+  })();
+  return leituraCasinhaAutoUI;
+}
+
+function mostrarAbaMesaAutoUI(aba, consultar = true) {
+  const painel = document.getElementById("superficie-mesa-auto");
+  const cardapio = document.getElementById("superficie-cardapio-auto");
+  if (!painel || !cardapio) return;
+  painel.hidden = aba !== "mesa";
+  cardapio.hidden = !painel.hidden;
+  document.getElementById("aba-mesa-auto").setAttribute("aria-pressed", String(!painel.hidden));
+  document.getElementById("aba-cardapio-auto").setAttribute("aria-pressed", String(painel.hidden));
+  atualizarCarrinhoAuto();
+  if (!painel.hidden) {
+    desenharCasinhaAutoUI();
+    if (consultar) atualizarCasinhaAutoUI();
+  }
+  if (consultar) window.scrollTo(0, 0);
+}
+
 function mostrarPosPedidoAutoatendimento() {
+  if (Array.isArray(sessaoAutoatendimentoAtual?.pedidosMesa)) {
+    ultimaLeituraCasinhaAutoUI = Date.now();
+    mostrarAbaMesaAutoUI("mesa", false);
+    acompanharSessaoEnviadaAutoUI();
+    window.scrollTo(0, 0);
+    if (pedidoPendenteCasinhaAutoUI()) return mostrarPagamentoCasinhaAutoUI();
+    return;
+  }
+  if (sessaoAutoatendimentoAtual?.pagamentoAntecipado) return mostrarPagamentoMesaAntecipadoUI();
   const area = document.getElementById("area-autoatendimento");
   if (!area || !sessaoAutoatendimentoAtual) return;
   area.innerHTML = `<section class="auto-pos-pedido">
@@ -3950,6 +4101,246 @@ function mostrarPosPedidoAutoatendimento() {
   </section>`;
   acompanharSessaoEnviadaAutoUI();
   window.scrollTo(0, 0);
+}
+
+let carregamentoPagamentoMesaUI;
+function carregarPagamentoMesaUI() {
+  carregamentoPagamentoMesaUI ||= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "js/pagamentos-online-ui.js?v=20261209-12";
+    script.onload = resolve;
+    script.onerror = () => {
+      script.remove();
+      reject(Error("Não foi possível abrir o pagamento. Confira a conexão e tente de novo."));
+    };
+    document.head.append(script);
+  }).catch((erro) => {
+    carregamentoPagamentoMesaUI = null;
+    throw erro;
+  });
+  return carregamentoPagamentoMesaUI;
+}
+
+function abrirJanelaMesaAutoUI(id, titulo, aoVoltar) {
+  if (document.getElementById(id)) return null;
+  const dialog = document.createElement("dialog");
+  dialog.id = id;
+  dialog.className = "auto-dialogo-mesa";
+  dialog.setAttribute("aria-labelledby", `${id}-titulo`);
+  dialog.innerHTML = `<header>${aoVoltar ? '<button class="auto-mesa-voltar" type="button">← Voltar</button>' : ""}
+    <h2 id="${id}-titulo">${escaparOperacao(titulo)}</h2><button class="auto-mesa-fechar" type="button" aria-label="Fechar">×</button></header>
+    <div class="auto-dialogo-mesa-conteudo"></div>`;
+  dialog.querySelector(".auto-mesa-fechar").onclick = () => dialog.close();
+  if (aoVoltar) {
+    const voltar = dialog.querySelector(".auto-mesa-voltar");
+    voltar.onclick = async () => {
+      voltar.disabled = true;
+      try {
+        if ((await aoVoltar()) !== false && dialog.open) dialog.close();
+      } finally {
+        voltar.disabled = false;
+      }
+    };
+  }
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
+let solicitandoContaCasinhaAutoUI = false;
+async function solicitarContaCasinhaAutoUI() {
+  if (solicitandoContaCasinhaAutoUI) return;
+  solicitandoContaCasinhaAutoUI = true;
+  try {
+    if (await criarChamadoAutoatendimento("conta"))
+      mostrarAvisoUI("Conta solicitada. O atendente vai levar a conta até você.", "chamado");
+  } finally {
+    solicitandoContaCasinhaAutoUI = false;
+  }
+}
+
+function pedirContaCasinhaAutoUI() {
+  const sessao = sessaoAutoatendimentoAtual;
+  if (!sessao || sessao.pagamentoAntecipado) return;
+  if (sessao.modoPagamento !== "opcional") return solicitarContaCasinhaAutoUI();
+  const dialog = abrirJanelaMesaAutoUI("opcoes-conta-casinha", "Como deseja pagar?");
+  if (!dialog) return;
+  const area = dialog.querySelector(".auto-dialogo-mesa-conteudo");
+  area.innerHTML = `<div class="auto-mesa-opcoes-conta"><button type="button" data-conta-atendente>Pagar com o atendente</button><button type="button" data-conta-online>Pagar online</button></div><p data-erro role="status"></p>`;
+  area.querySelector("[data-conta-atendente]").onclick = () => {
+    dialog.close();
+    solicitarContaCasinhaAutoUI();
+  };
+  area.querySelector("[data-conta-online]").onclick = async () => {
+    const botoes = [...area.querySelectorAll("button")];
+    if (botoes.some((b) => b.disabled)) return;
+    botoes.forEach((b) => (b.disabled = true));
+    try {
+      await carregarPagamentoMesaUI();
+      if (!dialog.open) return;
+      const dados = await mesaProtegidaUI.prepararConta(sessao.mesaNumero);
+      if (sessaoAutoatendimentoAtual?.id !== sessao.id) return;
+      sessaoAutoatendimentoAtual = { ...sessaoAutoatendimentoAtual, ...dados.sessao };
+      desenharCasinhaAutoUI();
+      if (!dialog.open) return;
+      dialog.close();
+      mostrarPagamentoCasinhaAutoUI();
+    } catch (erro) {
+      area.querySelector("[data-erro]").textContent = erro.message;
+    } finally {
+      botoes.forEach((b) => (b.disabled = false));
+    }
+  };
+}
+
+function somaValoresMesaAutoUI(pedidos, campo, atual) {
+  return (
+    pedidos.reduce(
+      (soma, p) => soma + Math.round(Number(p[campo] || 0) * 100),
+      Math.round(atual * 100),
+    ) / 100
+  );
+}
+
+async function mostrarPagamentoCasinhaAutoUI() {
+  const sessao = sessaoAutoatendimentoAtual;
+  if (!sessao) return;
+  const dialog = abrirJanelaMesaAutoUI("pagamento-casinha-auto", "Conferir pagamento", () =>
+    sessao.pagamentoAntecipado ? voltarPagamentoMesaAntecipadoUI() : true,
+  );
+  if (!dialog) return;
+  const painel = dialog.querySelector(".auto-dialogo-mesa-conteudo");
+  painel.innerHTML = htmlCarregandoUI("Abrindo pagamento…");
+  try {
+    await carregarPagamentoMesaUI();
+  } catch (erro) {
+    painel.textContent = erro.message;
+    return;
+  }
+  if (!dialog.open || sessaoAutoatendimentoAtual?.id !== sessao.id) return;
+  montarPagamentoAntecipadoUI(
+    painel,
+    mesaProtegidaUI.credencialPagamento(Number(sessao.mesaNumero)),
+    async () => {
+      if (dialog.open) dialog.close();
+      await atualizarCasinhaAutoUI(true);
+      mostrarAbaMesaAutoUI("mesa", false);
+    },
+    null,
+    {
+      beneficiosMesa: true,
+      nome: sessao.nome,
+      aoAtualizar(p) {
+        const atual = sessaoAutoatendimentoAtual;
+        if (!atual || atual.pedidoId !== p.pedidoId) return;
+        const pedido = atual.pedidosMesa.find((v) => v.id === p.pedidoId);
+        if (!pedido) return;
+        const outros = atual.pedidosMesa.filter((v) => v.id !== p.pedidoId);
+        pedido.aguardandoBalcao = p.balcao;
+        pedido.pagamentoConfirmado = p.quitado;
+        pedido.saldoPendente = p.saldo;
+        pedido.valorPago = p.recebido;
+        atual.saldoMesa = somaValoresMesaAutoUI(outros, "saldoPendente", p.saldo);
+        atual.totalPagoMesa = somaValoresMesaAutoUI(outros, "valorPago", p.recebido);
+        desenharCasinhaAutoUI();
+      },
+    },
+  );
+}
+
+async function mostrarPagamentoMesaAntecipadoUI() {
+  document.body?.classList.add("auto-pagamento-ativo-ui");
+  const area = document.getElementById("area-autoatendimento");
+  const sessao = sessaoAutoatendimentoAtual;
+  if (!area || !sessao) return;
+  area.innerHTML =
+    '<section class="auto-pos-pedido"><div class="auto-pagamento-cabecalho"><button type="button" class="auto-pagamento-voltar" onclick="voltarPagamentoMesaAntecipadoUI()">← Voltar</button><h2>Pagamento</h2></div><div data-pagamento-mesa></div></section>';
+  const painel = area.querySelector("[data-pagamento-mesa]");
+  painel.innerHTML = htmlCarregandoUI("Abrindo pagamento…");
+  try {
+    await carregarPagamentoMesaUI();
+  } catch {
+    painel.innerHTML =
+      '<p>Não foi possível abrir o pagamento.</p><button type="button" onclick="mostrarPagamentoMesaAntecipadoUI()">Tentar novamente</button>';
+    return;
+  }
+  if (!painel.isConnected || sessaoAutoatendimentoAtual !== sessao) return;
+  montarPagamentoAntecipadoUI(
+    painel,
+    mesaProtegidaUI.credencialPagamento(Number(sessao.mesaNumero)),
+    (p) => {
+      area.innerHTML = `<section class="auto-pos-pedido pagamento-online-ui pagamento-cliente-ui"><div class="pagamento-online-sucesso"><img src="images/personagens-pedrao/mago-pedido-confirmado.webp" alt=""><h2>✓ Pedido enviado à cozinha</h2><p>Mesa ${Number(p.mesa)}</p><p>Pagamento confirmado: ${moedaOperacao(p.recebido)}</p></div><div class="pagamento-itens-confirmados" data-itens-pedido></div><button type="button" data-pedir-novamente>Pedir novamente</button></section>`;
+      for (const i of p.itens) {
+        const linha = document.createElement("p");
+        linha.textContent = `${i.quantidade || i.qtd || 1} ${i.nome}`;
+        area.querySelector("[data-itens-pedido]").append(linha);
+      }
+      area.querySelector("[data-pedir-novamente]").onclick = async (e) => {
+        e.target.disabled = true;
+        try {
+          mesaProtegidaUI.apagar(Number(sessao.mesaNumero));
+          carrinhoAutoatendimento = [];
+          await criarSessaoMesaProtegidaUI(sessao.nome);
+        } catch (erro) {
+          mostrarAvisoUI(erro.message, "conferir");
+        } finally {
+          if (e.target.isConnected) e.target.disabled = false;
+        }
+      };
+      const chamar = document.createElement("button");
+      chamar.type = "button";
+      chamar.textContent = "👋 Chamar atendente";
+      chamar.dataset.chamarAtendente = "";
+      chamar.onclick = () => chamarAtendenteAuto();
+      if (sessaoAutoatendimentoAtual.atendenteChamado) chamar.classList.add("chamado-enviado");
+      area.querySelector(".auto-pos-pedido").append(chamar);
+    },
+  );
+}
+async function voltarPagamentoMesaAntecipadoUI() {
+  const n = Number(sessaoAutoatendimentoAtual?.mesaNumero);
+  if (!n) return false;
+  try {
+    await carregarPagamentoMesaUI();
+    const cred = mesaProtegidaUI.credencialPagamento(n);
+    await chamarPagamentoOnlineUI("trocarCobranca", cred);
+    const { pedido: p } = await chamarPagamentoOnlineUI("estado", cred);
+    const casinha = Array.isArray(sessaoAutoatendimentoAtual.pedidosMesa);
+    if (p.enviadoCozinha || p.quitado) {
+      if (!casinha) return mostrarPagamentoMesaAntecipadoUI();
+      await atualizarCasinhaAutoUI(true);
+      return true;
+    }
+    if (
+      casinha &&
+      !p.recebido &&
+      (p.beneficiosMesaPendentes || p.descontoCupom || p.descontoFidelidade || p.dinheiroPrevisto)
+    )
+      await chamarPagamentoOnlineUI("liberarBeneficiosMesa", cred);
+    carrinhoAutoatendimento = p.itens.map((i) => ({
+      ...i,
+      id: i.produtoId,
+      produtoId: i.produtoId,
+      qtd: i.quantidade,
+      quantidade: i.quantidade,
+      obs: i.observacao,
+    }));
+    sessaoAutoatendimentoAtual = {
+      ...sessaoAutoatendimentoAtual,
+      pedidoEnviado: false,
+      editandoPagamento: true,
+    };
+    if (casinha) mostrarAbaMesaAutoUI("cardapio");
+    else {
+      await mostrarSessaoAutoatendimento();
+      atualizarCarrinhoAuto();
+    }
+    return true;
+  } catch (e) {
+    mostrarAvisoUI(e.message, "conferir");
+    return false;
+  }
 }
 
 async function criarChamadoAutoatendimento(tipo) {
@@ -4031,14 +4422,54 @@ async function criarChamadoAutoatendimento(tipo) {
     return false;
   }
 }
+let chamadoAtendenteAutoEmAndamento = false;
 async function chamarAtendenteAuto() {
+  if (chamadoAtendenteAutoEmAndamento) return;
+  chamadoAtendenteAutoEmAndamento = true;
+  try {
+    await confirmarChamadoAtendenteAutoUI();
+  } finally {
+    chamadoAtendenteAutoEmAndamento = false;
+  }
+}
+async function confirmarChamadoAtendenteAutoUI() {
+  const confirmar = await new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "ui-caixa auto-confirmar-chamado";
+    dialog.innerHTML =
+      '<span class="auto-confirmar-chamado-retrato" aria-hidden="true"><img class="auto-confirmar-chamado-mascote" src="images/personagens-pedrao/ui/mago-pensando.webp" alt="" width="174" height="264"></span><h3>Deseja chamar o atendente?</h3><div><button type="button" data-sim>Sim</button><button type="button" data-nao>Não</button></div>';
+    dialog.querySelector("[data-sim]").onclick = () => dialog.close("sim");
+    dialog.querySelector("[data-nao]").onclick = () => dialog.close("nao");
+    dialog.addEventListener(
+      "close",
+      () => {
+        const sim = dialog.returnValue === "sim";
+        dialog.remove();
+        resolve(sim);
+      },
+      { once: true },
+    );
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+  if (!confirmar) return;
   const enviado = await criarChamadoAutoatendimento("atendente");
 
   if (!enviado) {
     return;
   }
 
-  alert("🔔 Atendente chamado! Aguarde um momento.");
+  document.querySelectorAll("[data-chamar-atendente]").forEach((b) => {
+    b.classList.add("chamado-enviado");
+    b.setAttribute("aria-label", "Atendente chamado");
+  });
+  if (sessaoAutoatendimentoAtual) {
+    sessaoAutoatendimentoAtual.atendenteChamado = true;
+    try {
+      sessionStorage.setItem("pedrao-chamado-mesa:" + sessaoAutoatendimentoAtual.id, "1");
+    } catch {}
+  }
+  mostrarAvisoUI("O atendente foi avisado.", "chamado");
 }
 async function pedirContaAuto() {
   const confirmar = await confirmarOperacao("Deseja solicitar a conta?");
@@ -4105,6 +4536,15 @@ function mostrarMesaBloqueadaAutoatendimento() {
     `;
 }
 function atualizarCarrinhoAuto() {
+  const valor = document.getElementById("valor-carrinho-casinha-auto");
+  if (valor) {
+    const total = carrinhoAutoatendimento.reduce((s, item) => s + Number(item.subtotal || 0), 0);
+    const botao = document.getElementById("btn-enviar-pedido-auto");
+    botao.hidden = total <= 0 || document.getElementById("superficie-cardapio-auto").hidden;
+    valor.textContent = `Total: ${moedaOperacao(total)}`;
+    botao.setAttribute("aria-label", `Abrir carrinho. ${valor.textContent}`);
+    return;
+  }
   const contador = document.getElementById("contador-carrinho-auto");
 
   if (!contador) {
@@ -4129,26 +4569,7 @@ function atualizarCarrinhoAuto() {
 }
 
 function obterJanelaChamadosAutoatendimento() {
-  const agora = new Date();
-
-  const inicio = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), 2, 0, 0, 0);
-
-  // Se ainda não deu 02:00,
-  // o dia operacional começou
-  // às 02:00 de ontem.
-  if (agora.getTime() < inicio.getTime()) {
-    inicio.setDate(inicio.getDate() - 1);
-  }
-
-  const fim = new Date(inicio);
-
-  fim.setDate(fim.getDate() + 1);
-
-  return {
-    inicioMs: inicio.getTime(),
-
-    fimMs: fim.getTime(),
-  };
+  return obterJanelaDiaOperacional();
 }
 
 async function chamarAtendenteMesaBloqueada() {
