@@ -61,7 +61,11 @@
   color: #f9f5f3;
 }
 .auto-minha-mesa-topo {
+  display: block;
+  height: auto;
   margin: 0 0 14px;
+  border: 0;
+  background: none;
   text-align: center;
 }
 .auto-minha-mesa-topo img {
@@ -160,6 +164,11 @@
   gap: 10px;
   overflow-wrap: anywhere;
 }
+.auto-minha-mesa-pedidos article header {
+  height: auto;
+  border: 0;
+  background: none;
+}
 .auto-minha-mesa-pedidos article header span {
   text-align: right;
   color: #ffce8e;
@@ -188,6 +197,7 @@ dialog.auto-dialogo-mesa {
   border-radius: 15px;
   background: #1d1b1b;
   color: #faf5f5;
+  overscroll-behavior: contain;
 }
 .auto-dialogo-mesa::backdrop {
   background: #000a;
@@ -197,6 +207,7 @@ dialog.auto-dialogo-mesa {
   grid-template-columns: 68px minmax(0, 1fr) 68px;
   align-items: center;
   gap: 6px;
+  height: auto;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -235,13 +246,15 @@ dialog.auto-dialogo-mesa {
   grid-column: 3;
   grid-row: 1;
   justify-self: end;
-  width: 44px;
-  border: 1px solid #705157;
-  background: #332327;
-  font-size: 1.35rem;
+  position: static;
 }
 .auto-dialogo-mesa-conteudo {
   padding: 14px;
+}
+.auto-dialogo-mesa .pagamento-cliente-ui .pagamento-escolha-modo button {
+  min-height: 44px;
+  padding: 7px 5px;
+  line-height: 1.2;
 }
 .auto-mesa-opcoes-conta {
   display: grid;

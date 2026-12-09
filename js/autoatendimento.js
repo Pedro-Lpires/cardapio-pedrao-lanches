@@ -4128,7 +4128,7 @@ function abrirJanelaMesaAutoUI(id, titulo, aoVoltar) {
   dialog.className = "auto-dialogo-mesa";
   dialog.setAttribute("aria-labelledby", `${id}-titulo`);
   dialog.innerHTML = `<header>${aoVoltar ? '<button class="auto-mesa-voltar" type="button">← Voltar</button>' : ""}
-    <h2 id="${id}-titulo">${escaparOperacao(titulo)}</h2><button class="auto-mesa-fechar" type="button" aria-label="Fechar">×</button></header>
+    <h2 id="${id}-titulo">${escaparOperacao(titulo)}</h2><button class="auto-mesa-fechar ui-x" type="button" aria-label="Fechar janela">×</button></header>
     <div class="auto-dialogo-mesa-conteudo"></div>`;
   dialog.querySelector(".auto-mesa-fechar").onclick = () => dialog.close();
   if (aoVoltar) {
