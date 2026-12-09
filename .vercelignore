@@ -5,6 +5,7 @@
 .agents/
 .claude/
 node_modules/
+/public/
 tests/
 scripts/
 security/

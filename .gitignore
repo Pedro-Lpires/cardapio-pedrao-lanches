@@ -1,4 +1,5 @@
 node_modules/
+/public/
 /.codex-attachments/
 npm-debug.log*
 .env*
