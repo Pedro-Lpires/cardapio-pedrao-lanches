@@ -51,7 +51,21 @@ const crypto = require("node:crypto");
       0,
       "recusa não confirma",
     );
-    await post("banco?ordem=" + ordem, { acao: "aprovar" });
+    await post("pagamentos-online", { acao: "trocarCobranca", ...cred });
+    assert.equal(
+      (await post("pagamentos-online", { acao: "estado", ...cred })).cobranca,
+      undefined,
+    );
+    const nova = await post("pagamentos-online", {
+      acao: "criarCobranca",
+      ...cred,
+      valor: 25,
+      forma: "Crédito",
+      chaveCobranca: "f".repeat(48),
+    });
+    const ordemNova = new URL(nova.cobranca.url).searchParams.get("ordem");
+    assert.notEqual(ordemNova, ordem);
+    await post("banco?ordem=" + ordemNova, { acao: "aprovar" });
     const pago = await post("pagamentos-online", { acao: "estado", ...cred });
     assert.equal(pago.pedido.recebido, 25);
     assert.equal(pago.pedido.enviadoCozinha, true);

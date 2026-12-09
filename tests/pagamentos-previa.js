@@ -215,7 +215,12 @@
     location.reload();
   };
   document.querySelector(".controles").append(novo);
-  pagina.onchange = () => carregar().catch(erro);
+  pagina.onchange = () => {
+    const url = new URL(location.href);
+    url.searchParams.set("pagina", pagina.value);
+    history.replaceState(history.state, "", url);
+    carregar().catch(erro);
+  };
   modo.onchange = () => carregar(true).catch(erro);
   function erro(e) {
     document.getElementById("explicacao").textContent = e.message;
