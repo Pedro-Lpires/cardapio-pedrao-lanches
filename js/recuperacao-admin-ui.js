@@ -121,7 +121,7 @@ async function abrirRecuperacaoClienteAdminUI(cliente) {
       const resposta = await fetch("/api/recuperacao-acesso", {
         method: "POST",
         cache: "no-store",
-        credentials: "omit",
+        credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
         headers: {
           "Content-Type": "application/json",
           Authorization: "Bearer " + (await usuario.getIdToken()),

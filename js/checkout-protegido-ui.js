@@ -79,7 +79,7 @@ function criarCheckoutProtegidoUI({
     const r = await fetchHttp("/api/" + endpoint, {
       method: "POST",
       cache: "no-store",
-      credentials: "omit",
+      credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
       referrerPolicy: "no-referrer",
       headers: {
         "Content-Type": "application/json",

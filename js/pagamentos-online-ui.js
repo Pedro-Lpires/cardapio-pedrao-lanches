@@ -37,7 +37,7 @@ async function chamarPagamentoOnlineUI(acao, dados = {}, equipe = false) {
   const r = await fetch("/api/pagamentos-online", {
     method: "POST",
     cache: "no-store",
-    credentials: "omit",
+    credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
     headers: {
       "Content-Type": "application/json",
       ...(usuario ? { Authorization: "Bearer " + (await usuario.getIdToken()) } : {}),

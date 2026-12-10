@@ -8,7 +8,7 @@ async function chamarConsultasAdminUI(acao, dados = {}) {
   const r = await fetch("/api/admin-consultas", {
     method: "POST",
     cache: "no-store",
-    credentials: "omit",
+    credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
     referrerPolicy: "no-referrer",
     headers: {
       "Content-Type": "application/json",

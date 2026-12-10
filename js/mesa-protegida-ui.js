@@ -49,7 +49,7 @@ function criarMesaProtegidaUI({
     const r = await fetchHttp("/api/mesa-publica", {
       method: "POST",
       cache: "no-store",
-      credentials: "omit",
+      credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
       referrerPolicy: "no-referrer",
       headers: {
         "Content-Type": "application/json",

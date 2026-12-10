@@ -4107,7 +4107,7 @@ let carregamentoPagamentoMesaUI;
 function carregarPagamentoMesaUI() {
   carregamentoPagamentoMesaUI ||= new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "js/pagamentos-online-ui.js?v=20261209-12";
+    script.src = "js/pagamentos-online-ui.js?v=20261210-1";
     script.onload = resolve;
     script.onerror = () => {
       script.remove();

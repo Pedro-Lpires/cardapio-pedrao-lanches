@@ -11,6 +11,7 @@ const paginasFirebase = new Set([
   "financeiro.html",
   "index.html",
   "painel-atendente.html",
+  "recuperar-acesso.html",
 ]);
 
 function tagFirebasePreview() {

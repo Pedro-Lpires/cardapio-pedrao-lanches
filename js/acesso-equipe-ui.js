@@ -29,7 +29,7 @@ async function acessoEquipeDisponivelUI() {
     if (configuracaoEquipeProtegidaUI != null) return configuracaoEquipeProtegidaUI;
     configuracaoEquipeProtegidaUI = fetch("/api/acesso-equipe", {
       cache: "no-store",
-      credentials: "omit",
+      credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
     }).then(async (res) => {
       if (res.status === 404) return false; // Preview estático não tem API.
       if (!res.ok) throw Error("Não foi possível conferir o acesso. Tente novamente.");
@@ -59,7 +59,7 @@ async function usuarioEquipeProtegidaUI() {
 async function chamarAcessoEquipeUI(acao, dados = {}, usuario = null) {
   const resposta = await fetch("/api/acesso-equipe", {
     method: "POST",
-    credentials: "omit",
+    credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
     cache: "no-store",
     headers: {
       "Content-Type": "application/json",
