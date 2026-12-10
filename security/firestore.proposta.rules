@@ -74,7 +74,7 @@ service cloud.firestore {
         && request.resource.data.get('enderecos', []).size() <= 10;
     }
     function privado(colecao) {
-      return colecao in ['authRecuperacoes', 'authClientesTeste', 'authTentativasCliente', 'authTentativasEquipe', 'authTentativasPedido', 'authVisitasMesa', 'authTentativasMesa'];
+      return colecao in ['authRecuperacoes', 'authClientesTeste', 'authTentativasCliente', 'authTentativasEquipe', 'authTentativasPedido', 'authVisitasMesa', 'authTentativasMesa', 'cobrancasOnline', 'authTentativasPagamento'];
     }
 
     // Configuracao de identidade, limite e recuperacao nunca e acessivel pelo browser.

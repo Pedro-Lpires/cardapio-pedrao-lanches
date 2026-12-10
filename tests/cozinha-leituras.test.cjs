@@ -1,7 +1,7 @@
 const fs = require("node:fs"),
   vm = require("node:vm"),
   assert = require("node:assert/strict");
-let agora = Date.parse("2026-10-20T05:59:59Z");
+let agora = Date.parse("2026-10-20T13:59:59Z");
 const DataReal = Date;
 class DataTeste extends DataReal {
   constructor(...args) {
@@ -140,5 +140,5 @@ assert.match(campos["fila-cozinha"].textContent, /Não foi possível conectar/);
 assert.match(campos["quantidade-cozinha"].textContent, /Falha ao conectar/);
 for (const cb of eventos.pagehide) cb();
 console.log(
-  "PASS: fila do dia, origens reutilizadas, pagamento preservado, concluídos sem consulta histórica, virada às 2h, reset compartilhado e encerramento de assinaturas.",
+  "PASS: fila do dia, origens reutilizadas, pagamento preservado, concluídos sem consulta histórica, virada às 10h, reset compartilhado e encerramento de assinaturas.",
 );

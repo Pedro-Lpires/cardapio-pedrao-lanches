@@ -2,6 +2,14 @@
 "use strict";
 let estadoLojaPublicaUI = "carregando";
 let pararLojaPublicaUI = null;
+let configLojaPublicaUI = {};
+function conferirHorarioLojaPublicaUI() {
+  atualizarTiposPedidoLojaUI();
+  if (typeof atualizarPagamentoSiteUI === "function") atualizarPagamentoSiteUI(configLojaPublicaUI);
+  atualizarEstadoLojaPublicaUI(
+    estadoCanalLojaUI(configLojaPublicaUI, "site").aberta ? "aberta" : "fechada",
+  );
+}
 
 function atualizarEstadoLojaPublicaUI(estado) {
   estadoLojaPublicaUI = estado;
@@ -37,11 +45,43 @@ function permitirPedidoLojaUI() {
   return false;
 }
 
-async function conferirLojaNaTransacaoUI(transacao) {
+function atualizarTiposPedidoLojaUI() {
+  document.querySelectorAll?.('input[name="tipo"]').forEach((input) => {
+    const disponivel = tipoPedidoDisponivelLojaUI(configLojaPublicaUI, input.value);
+    input.disabled = !disponivel;
+    if (!disponivel) input.checked = false;
+    const label = input.closest("label");
+    label?.classList.toggle("tipo-indisponivel-ui", !disponivel);
+    let aviso = label?.querySelector(".tipo-status-ui");
+    if (label && !aviso) {
+      aviso = document.createElement("small");
+      aviso.className = "tipo-status-ui";
+      aviso.textContent = "✕ Indisponível";
+      label.append(aviso);
+    }
+    if (aviso) aviso.hidden = disponivel;
+  });
+}
+
+function permitirTipoPedidoLojaUI(tipo) {
+  if (tipoPedidoDisponivelLojaUI(configLojaPublicaUI, tipo)) return true;
+  mostrarAvisoUI(
+    "Este tipo de pedido está indisponível. Escolha outra modalidade no carrinho.",
+    "conferir",
+  );
+  return false;
+}
+
+async function conferirLojaNaTransacaoUI(transacao, tipo) {
   const doc = await transacao.get(db.collection("config").doc("loja"));
-  if (doc.exists && doc.data().aberta === false) {
+  if (!estadoCanalLojaUI(doc.exists ? doc.data() : {}, "site").aberta) {
     const erro = new Error("A loja fechou antes da confirmação do pedido.");
     erro.code = "LOJA_FECHADA";
+    throw erro;
+  }
+  if (tipo && !tipoPedidoDisponivelLojaUI(doc.exists ? doc.data() : {}, tipo)) {
+    const erro = new Error("Este tipo de pedido ficou indisponível. Escolha outra modalidade.");
+    erro.code = "TIPO_INDISPONIVEL";
     throw erro;
   }
 }
@@ -50,7 +90,7 @@ async function salvarPedidoLojaAbertaUI(ref, pedido) {
   // A leitura participa da gravação: se o ADM fechar durante o envio,
   // a transação é refeita e não grava o pedido nem consome o cupom.
   await db.runTransaction(async (t) => {
-    await conferirLojaNaTransacaoUI(t);
+    await conferirLojaNaTransacaoUI(t, pedido.tipo);
     if ((await t.get(ref)).exists) return;
     const registrarUso = await prepararUsoCupomAtomicoOperacao(
       t,
@@ -65,7 +105,12 @@ async function salvarPedidoLojaAbertaUI(ref, pedido) {
         : { patch: {}, salvar: () => {} };
     registrarUso();
     beneficio.salvar();
-    t.set(ref, { ...pedido, ...beneficio.patch });
+    t.set(
+      ref,
+      typeof patchIndiceFinanceiroOperacao === "function"
+        ? patchIndiceFinanceiroOperacao({}, { ...pedido, ...beneficio.patch })
+        : { ...pedido, ...beneficio.patch },
+    );
   });
 }
 
@@ -75,10 +120,10 @@ function acompanharLojaPublicaUI() {
     .collection("config")
     .doc("loja")
     .onSnapshot(
-      (doc) =>
-        atualizarEstadoLojaPublicaUI(
-          doc.exists && doc.data().aberta === false ? "fechada" : "aberta",
-        ),
+      (doc) => {
+        configLojaPublicaUI = doc.exists ? doc.data() : {};
+        conferirHorarioLojaPublicaUI();
+      },
       () => atualizarEstadoLojaPublicaUI("indisponivel"),
     );
 }
@@ -91,6 +136,9 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelector(".abas-navegacao").before(faixa);
   atualizarEstadoLojaPublicaUI("carregando");
   acompanharLojaPublicaUI();
+  setInterval(() => {
+    if (["aberta", "fechada"].includes(estadoLojaPublicaUI)) conferirHorarioLojaPublicaUI();
+  }, 15000);
   const areasCompra =
     "#tela-inicio, #tela-finalizar, #busca-produto, .abas-navegacao, .header-loja a, " +
     '.menu-inferior button:not([onclick*="perfil"]), #modal-produto, #modal-carrinho, ' +

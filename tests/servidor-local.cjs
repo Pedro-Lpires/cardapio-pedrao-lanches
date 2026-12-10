@@ -26,6 +26,10 @@ function criarServidorPreview(root = process.cwd()) {
       res.end("Endereço inválido");
       return;
     }
+    if (/^\/tests\/pagamentos-api\//.test(pathname)) {
+      require("./pagamentos-fixture.cjs").atenderPagamentosFixture(req, res);
+      return;
+    }
     // Reproduz os padrões regex dos cabeçalhos estáticos usados neste projeto.
     if (/^\/tests\/api-seguranca\/(pedido-publico|mesa-publica|acesso-cliente)$/.test(pathname)) {
       require("./seguranca-api-fixture.cjs").atenderFixture(req, res);
@@ -73,6 +77,18 @@ function criarServidorPreview(root = process.cwd()) {
     }
     if (["/api/mesa-publica", "/api/mesa-publica.js"].includes(pathname)) {
       require("../api/mesa-publica.js")(req, res);
+      return;
+    }
+    if (["/api/pagamentos-online", "/api/pagamentos-online.js"].includes(pathname)) {
+      require("../api/pagamentos-online.js")(req, res);
+      return;
+    }
+    if (["/api/admin-consultas", "/api/admin-consultas.js"].includes(pathname)) {
+      require("../api/admin-consultas.js")(req, res);
+      return;
+    }
+    if (["/api/pagbank-notificacao", "/api/pagbank-notificacao.js"].includes(pathname)) {
+      require("../api/pagbank-notificacao.js")(req, res);
       return;
     }
     fs.readFile(file, (e, buf) => {

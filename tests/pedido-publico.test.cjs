@@ -237,6 +237,10 @@ if (require.main === module)
     f = fixture();
     f.registros.get("config/loja").aberta = false;
     await assert.rejects(salvar(f, pedido()), (e) => e.status === 409);
+    f.registros.set("config/loja", { aberta: true, canais: { site: false, mesa: true } });
+    await assert.rejects(salvar(f, pedido()), (e) => e.status === 409);
+    f.registros.set("config/loja", { aberta: false, canais: { site: true, mesa: false } });
+    assert.ok(await salvar(f, pedido()));
     f = fixture();
     f.limitar();
     await assert.rejects(salvar(f, pedido()), (e) => e.status === 429);

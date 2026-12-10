@@ -30,9 +30,17 @@ const visita = { mesa: 20, segredo: "a".repeat(64), nome: "Pessoa da mesa" };
 const item = { produtoId: "bagunca", quantidade: 1, tipoCarne: "artesanal", preco: 0.01 };
 (async () => {
   let f = montar();
+  f.registros.set("config/loja", { aberta: false, canais: { site: false, mesa: true } });
   const estado = await f.mesas.estado({ mesa: 20 });
   assert.deepEqual(estado, { mesa: { id: "mesa-20", numero: 20, ocupada: false } });
+  assert.equal((await f.mesas.abrir({ mesa: 20 })).sessao, null);
   const primeira = await f.mesas.iniciar(visita);
+  assert.equal((await f.mesas.abrir(visita)).sessao.id, primeira.sessao.id);
+  assert.equal(
+    (await f.mesas.abrir({ ...visita, segredo: "b".repeat(64) })).sessao,
+    null,
+    "Abertura agrupada não revela a visita de outro aparelho",
+  );
   const segunda = await f.mesas.iniciar(visita);
   assert.equal(primeira.sessao.id, segunda.sessao.id);
   assert.equal(primeira.token, undefined, "Visita sem pedido não recebe acesso ao banco privado");

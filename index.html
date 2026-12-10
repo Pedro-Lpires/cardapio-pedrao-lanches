@@ -41,13 +41,14 @@
     <script src="js/avatares-ui.js?v=20261101-1"></script>
     <link rel="icon" href="images/logo-trailer.webp" />
     <!-- Estilos da página: veja GUIA-ESTILOS.md. -->
-    <link rel="stylesheet" href="css/paginas/index.css?v=20261111-3" />
+    <link rel="stylesheet" href="css/paginas/index.css?v=20261209-9" />
     <link rel="stylesheet" href="css/componentes/rank-mensal.css?v=20261102-7" />
     <link rel="stylesheet" href="css/componentes/beneficios.css?v=20261102-7" />
     <link rel="stylesheet" href="css/componentes/privacidade.css?v=20261105-3" />
     <link rel="stylesheet" href="css/componentes/senha-visivel.css?v=20261105-4" />
     <link rel="stylesheet" href="css/componentes/ambiente-local.css?v=20261104-1" />
     <script src="js/senha-visivel-ui.js?v=20261105-3" defer></script>
+    <link rel="stylesheet" href="css/componentes/pagamentos-online.css?v=20261209-9" />
   </head>
   <body>
     <!-- HEADER — cabeçalho da página -->
@@ -393,7 +394,8 @@
           </div>
 
           <img
-            src="images/mascote-batata-frita.webp"
+            src="images/batatas/mascote-batata-frita.webp"
+            loading="lazy"
             class="mascote-perfil"
             alt="Mascote de batatas fritas do Pedrão dando boas-vindas"
           />
@@ -409,6 +411,7 @@
           <div id="box-avatar-form" class="box-avatar-cliente" style="display: none">
             <img
               id="avatar-cliente-preview"
+              loading="lazy"
               src="images/avatares/sem-rank/maionese.webp"
               class="avatar-preview"
             />
@@ -484,6 +487,7 @@
 
           <img
             id="perfil-logado-avatar"
+            loading="lazy"
             src="images/avatares/sem-rank/maionese.webp"
             class="avatar-preview grande"
           />
@@ -750,33 +754,36 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
     <script src="js/produtos.js?v=20261110-1"></script>
+    <script src="js/loja-regras.js?v=20261209-9"></script>
     <script src="js/ui-comum.js?v=20261104-4"></script>
     <script src="js/personagens-ui.js?v=20261102-10"></script>
-    <script src="js/loja-publica-ui.js?v=20261104-5"></script>
+    <script src="js/loja-publica-ui.js?v=20261209-9"></script>
     <script src="js/regras-entrega.js?v=20261104-1"></script>
-    <script src="js/ambiente-local-ui.js?v=20261109-1"></script>
-    <script src="js/script.js?v=20261110-2"></script>
+    <script src="js/ambiente-local-ui.js?v=20261209-9"></script>
+    <script src="js/script.js?v=20261209-14"></script>
     <script src="js/mensagens-tempo-real-ui.js?v=20261025-2"></script>
     <script src="js/beneficios-entrega.js?v=20261104-3"></script>
     <script src="js/rank-mensal.js?v=20261104-3"></script>
-    <script src="js/cupons-rank.js?v=20261101-1"></script>
-    <script src="js/operacao.js?v=20261110-2"></script>
+    <script src="js/cupons-rank.js?v=20261209-9"></script>
+    <script src="js/financeiro-indice.js?v=20261209-9"></script>
+    <script src="js/operacao.js?v=20261209-12"></script>
     <script src="js/cardapio-ui.js?v=20261025-2"></script>
-    <script src="js/app-ui.js?v=20261104-3"></script>
+    <script src="js/app-ui.js?v=20261209-9"></script>
     <script src="js/raspadinhas-recuperacao.js?v=20261025-2"></script>
-    <script src="js/raspadinhas.js?v=20261111-3"></script>
-    <script src="js/fluxos-interface.js?v=20261109-1"></script>
+    <script src="js/raspadinhas.js?v=20261209-9"></script>
+    <script src="js/fluxos-interface.js?v=20261209-9"></script>
     <script src="js/janelas-fluxos.js?v=20261104-3"></script>
     <script src="js/combos-site-ui.js?v=20261102-6"></script>
-    <script src="js/editor-pedido-ui.js?v=20261110-2"></script>
+    <script src="js/editor-pedido-ui.js?v=20261209-9"></script>
     <script src="js/editor-pedido-personalizacao-ui.js?v=20261110-1"></script>
     <script src="js/carrinho-edicao-ui.js?v=20261031-2"></script>
-    <script src="js/whatsapp-pedido-ui.js?v=20261104-4"></script>
+    <script src="js/whatsapp-pedido-ui.js?v=20261209-9"></script>
     <script src="js/beneficios-pedido.js?v=20261101-2"></script>
     <script src="js/beneficios-delivery-ui.js?v=20261109-1"></script>
     <link rel="stylesheet" href="css/componentes/acesso-cliente.css?v=20261109-1" />
-    <script src="js/acesso-cliente-ui.js?v=20261109-1"></script>
-    <script src="js/checkout-protegido-ui.js?v=20261109-1"></script>
+    <script src="js/acesso-cliente-ui.js?v=20261210-1"></script>
+    <script src="js/checkout-protegido-ui.js?v=20261210-1"></script>
     <script src="js/privacidade-ui.js?v=20261110-1"></script>
+    <script src="js/pagamentos-online-ui.js?v=20261210-1"></script>
   </body>
 </html>

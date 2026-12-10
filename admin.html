@@ -9,11 +9,12 @@
     <title>Painel Administrativo - Pedrão Lanches</title>
     <link rel="icon" href="images/logo-trailer.webp" />
     <!-- Estilos da página: veja GUIA-ESTILOS.md. -->
-    <link rel="stylesheet" href="css/paginas/admin.css?v=20261111-3" />
+    <link rel="stylesheet" href="css/paginas/admin.css?v=20261209-9" />
     <link rel="stylesheet" href="css/componentes/cupons-rank.css?v=20261102-7" />
 
+    <script src="js/loja-regras.js?v=20261209-9"></script>
     <script src="js/ui-comum.js?v=20261104-4"></script>
-    <script src="js/ambiente-local-ui.js?v=20261104-1"></script>
+    <script src="js/ambiente-local-ui.js?v=20261209-9"></script>
     <link rel="stylesheet" href="css/componentes/ambiente-local.css?v=20261104-1" />
     <script src="js/funcionario-acesso.js?v=20261029-4"></script>
     <link rel="stylesheet" href="css/componentes/rank-mensal.css?v=20261102-7" />
@@ -21,6 +22,7 @@
     <link rel="stylesheet" href="css/componentes/recuperacao-admin.css?v=20261104-2" />
     <link rel="stylesheet" href="css/componentes/acesso-equipe.css?v=20261103-1" />
     <link rel="stylesheet" href="css/componentes/cliente-admin.css?v=20261104-1" />
+    <link rel="stylesheet" href="css/componentes/pagamentos-online.css?v=20261209-9" />
   </head>
   <body class="admin-body">
     <!-- HEADER — cabeçalho da página -->
@@ -40,6 +42,31 @@
 
     <!-- MAIN — conteúdo principal -->
     <main class="container">
+      <section class="admin-tipos-pedido">
+        <h2>Tipos de pedido</h2>
+        <p>Escolha quais tipos de pedido ficam disponíveis no site.</p>
+        <button type="button" onclick="abrirTiposPedidoLojaUI()">
+          Configurar tipos disponíveis
+        </button>
+      </section>
+      <section class="admin-pagamentos">
+        <h2>Pagamentos</h2>
+        <p>Escolha como receber pelo site e pelo QR das mesas.</p>
+        <button type="button" onclick="abrirConfiguracaoPagamentosUI()">Modos de pagamento</button>
+        <button
+          type="button"
+          data-pagamentos-pendentes
+          hidden
+          onclick="abrirPagamentosPendentesUI()"
+        >
+          Pagamentos pendentes
+        </button>
+      </section>
+      <section class="admin-mesas">
+        <h2>Mesas</h2>
+        <p>Confira a ocupação e libere a mesa quando os clientes saírem.</p>
+        <button type="button" onclick="abrirMesasOcupacaoUI()">Ver mesas</button>
+      </section>
       <section class="admin-pedidos">
         <h2 onclick="togglePedidosRecentes()" style="cursor: pointer">📦 Pedidos recentes</h2>
 
@@ -394,31 +421,37 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-    <script src="js/acesso-equipe-ui.js?v=20261109-1"></script>
+    <script src="js/acesso-equipe-ui.js?v=20261210-1"></script>
 
     <script src="js/produtos.js?v=20261110-1"></script>
-    <script src="js/admin.js?v=20261110-2"></script>
+    <script src="js/loja-admin-ui.js?v=20261209-9"></script>
+    <script src="js/admin.js?v=20261209-14"></script>
     <script src="js/beneficios-entrega.js?v=20261104-3"></script>
     <script src="js/rank-mensal.js?v=20261104-3"></script>
-    <script src="js/cupons-rank.js?v=20261101-1"></script>
-    <script src="js/operacao.js?v=20261110-3"></script>
-    <script src="js/editor-pedido-ui.js?v=20261110-2"></script>
+    <script src="js/cupons-rank.js?v=20261209-9"></script>
+    <script src="js/financeiro-indice.js?v=20261209-9"></script>
+    <script src="js/admin-consultas-ui.js?v=20261210-1"></script>
+    <script src="js/operacao.js?v=20261209-12"></script>
+    <script src="js/editor-pedido-ui.js?v=20261209-9"></script>
     <script src="js/acrescimo-pedido-ui.js?v=20261102-3"></script>
     <script src="js/editor-pedido-personalizacao-ui.js?v=20261110-1"></script>
     <script src="js/cupons-rank-admin-ui.js?v=20261031-5"></script>
     <script src="js/cupons-admin-ui.js?v=20261031-5"></script>
     <script src="js/campanhas.js?v=20261025-2"></script>
     <script src="js/editor-cliente-admin-ui.js?v=20261104-3"></script>
-    <script src="js/recuperacao-admin-ui.js?v=20261104-3"></script>
-    <script src="js/app-ui.js?v=20261104-3"></script>
+    <script src="js/recuperacao-admin-ui.js?v=20261210-1"></script>
+    <script src="js/app-ui.js?v=20261209-9"></script>
     <script src="js/raspadinhas-recuperacao.js?v=20261025-2"></script>
-    <script src="js/raspadinhas.js?v=20261111-3"></script>
+    <script src="js/raspadinhas-premios-ui.js?v=20261209-9"></script>
+    <script src="js/raspadinhas.js?v=20261209-9"></script>
     <script src="js/catalogo-admin-ui.js?v=20261110-3"></script>
-    <script src="js/fluxos-interface.js?v=20261104-4"></script>
+    <script src="js/fluxos-interface.js?v=20261209-9"></script>
     <script src="js/janelas-fluxos.js?v=20261104-3"></script>
     <script src="js/pagamento-ui.js?v=20261102-3"></script>
     <script src="js/beneficios-pedido.js?v=20261101-2"></script>
     <script src="js/beneficios-admin-ui.js?v=20261111-1"></script>
+    <script src="js/pagamentos-online-ui.js?v=20261210-1"></script>
+    <script src="js/mesas-limpeza.js?v=20261209-9"></script>
   </body>
 </html>
 <!-- Cupom simples

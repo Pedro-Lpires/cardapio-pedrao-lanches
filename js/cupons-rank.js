@@ -82,6 +82,7 @@ function textoRegraCupomRankUI(cupom) {
 }
 
 function itemElegivelCupomRankUI(cupom, item) {
+  if (item.tipo === "pagamento_por_valor") return false;
   const normalizar = (v) =>
     String(v || "")
       .normalize("NFD")
@@ -139,6 +140,16 @@ function calcularCupomRankUI(cupom, contexto) {
         cupom.modo === "porcentagem" ? (taxa * Number(cupom.valor)) / 100 : Number(cupom.valor),
       );
   } else if (cupom.tipo === "item") {
+    if (
+      !cupom.itemGeral &&
+      !cupom.rankRegra?.descontoPorRank &&
+      (cupom.itemPrecoPromocional === null ||
+        cupom.itemPrecoPromocional === undefined ||
+        cupom.itemPrecoPromocional === "" ||
+        !Number.isFinite(Number(cupom.itemPrecoPromocional)) ||
+        Number(cupom.itemPrecoPromocional) < 0)
+    )
+      throw Error("Este cupom precisa ser conferido pela loja.");
     for (const item of contexto.itens || []) {
       if (!itemElegivelCupomRankUI(cupom, item)) continue;
       const preco = Number(item.precoUnitario ?? item.preco ?? item.precoBase ?? 0);

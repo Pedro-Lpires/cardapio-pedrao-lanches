@@ -5,7 +5,8 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
     chamadas = [],
     tokens = [];
   let ativo = true,
-    usuario = null;
+    usuario = null,
+    credenciaisEsperadas = "omit";
   const factory = () =>
     criarMesaProtegidaUI({
       ativo: async () => ativo,
@@ -29,8 +30,12 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
         assert.equal(url, "/api/mesa-publica");
         const d = JSON.parse(opcoes.body);
         chamadas.push(d);
-        assert.equal(opcoes.credentials, "omit");
-        assert.equal(opcoes.headers.Authorization, usuario ? "Bearer token-cliente" : undefined);
+        assert.equal(opcoes.credentials, credenciaisEsperadas);
+        const precisaConta = ["iniciar", "enviar", "revisar", "vincular"].includes(d.acao);
+        assert.equal(
+          opcoes.headers.Authorization,
+          usuario && precisaConta ? "Bearer token-cliente" : undefined,
+        );
         return {
           ok: true,
           json: async () =>
@@ -54,6 +59,7 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
   assert.equal((await ui.retomar(2)).sessao, null, "Outra mesa tem sua própria visita");
   usuario = { uid: "cliente", getIdToken: async () => "token-cliente" };
   await ui.enviar(1, [{ produtoId: "lanche", quantidade: 1 }], 25);
+  assert.match(chamadas.at(-1).chaveEnvio, /^[a-f0-9]{64}$/);
   assert.deepEqual(tokens[0], ["token-visita", "uid-visita"]);
   await ui.solicitar(1, "atendente", true);
   assert.equal(
@@ -64,6 +70,13 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
   ui.apagar(1);
   assert.equal((await ui.retomar(1)).sessao, null);
   assert.equal(usuario.uid, "cliente", "Encerrar a visita não remove a conta lembrada");
+  globalThis.firebaseConfigPreview = { projectId: "pedrao-lanches-preview" };
+  credenciaisEsperadas = "same-origin";
+  try {
+    await ui.abrir(2);
+  } finally {
+    delete globalThis.firebaseConfigPreview;
+  }
   ativo = false;
   await assert.rejects(ui.estado(1));
   console.log(

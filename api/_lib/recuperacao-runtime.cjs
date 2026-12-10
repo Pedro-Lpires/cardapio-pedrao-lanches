@@ -10,6 +10,8 @@ let servico;
 let plataforma;
 function configurado(env = process.env) {
   return (
+    (env.VERCEL_ENV !== "preview" ||
+      Boolean(env.FIREBASE_PROJECT_ID && env.FIREBASE_PROJECT_ID !== "pedrao-lanches")) &&
     env.RECUPERACAO_ACESSO_ATIVA === "true" &&
     env.REGRAS_FIRESTORE_PROTEGIDAS === "true" &&
     Boolean(

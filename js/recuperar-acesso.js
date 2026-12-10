@@ -19,7 +19,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
-        credentials: "omit",
+        credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
         referrerPolicy: "no-referrer",
         body: JSON.stringify({ acao, token, ...dados }),
       });

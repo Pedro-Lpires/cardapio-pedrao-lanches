@@ -9,6 +9,8 @@ function criarMesaProtegidaUI({
 }) {
   const memoria = new Map(),
     chave = (n) => "pedrao-visita-v1:" + n;
+  const envios = new Map();
+  let aberturaAgrupada = true;
   function segredo(n, criar = false) {
     let v = memoria.get(n);
     if (!v) {
@@ -38,11 +40,16 @@ function criarMesaProtegidaUI({
   }
   async function chamar(acao, n, extras = {}, comSegredo = true) {
     if (!(await ativo())) throw Error("O atendimento protegido ainda está em configuração.");
-    const usuario = await usuarioAtual();
+    // Estas duas consultas usam somente a mesa/credencial de visita, sem conta.
+    const usuario = ["abrir", "estado", "retomar", "minhaMesa", "prepararConta", "chamar"].includes(
+      acao,
+    )
+      ? null
+      : await usuarioAtual();
     const r = await fetchHttp("/api/mesa-publica", {
       method: "POST",
       cache: "no-store",
-      credentials: "omit",
+      credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
       referrerPolicy: "no-referrer",
       headers: {
         "Content-Type": "application/json",
@@ -65,20 +72,58 @@ function criarMesaProtegidaUI({
   }
   return {
     ativo,
+    async abrir(n) {
+      if (aberturaAgrupada) {
+        try {
+          return await chamar("abrir", n);
+        } catch (e) {
+          if (e.status !== 400 || e.message !== "Ação inválida.") throw e;
+          aberturaAgrupada = false;
+        }
+      }
+      // Compatibilidade durante a publicação, enquanto a API antiga ainda responde.
+      const mesa = await chamar("estado", n, {}, false);
+      const visita = segredo(n) ? await chamar("retomar", n) : { sessao: null };
+      return { ...mesa, ...visita };
+    },
     estado: (n) => chamar("estado", n, {}, false),
     retomar: (n) => (segredo(n) ? chamar("retomar", n) : Promise.resolve({ sessao: null })),
+    minhaMesa: (n) => chamar("minhaMesa", n),
+    prepararConta: (n) => chamar("prepararConta", n),
     iniciar(n, nome) {
       segredo(n, true);
       return chamar("iniciar", n, { nome });
     },
-    enviar: (n, itens, valorTotalEsperado) => chamar("enviar", n, { itens, valorTotalEsperado }),
+    async enviar(n, itens, valorTotalEsperado) {
+      const assinatura = JSON.stringify([itens, valorTotalEsperado]);
+      let envio = envios.get(n);
+      if (envio?.assinatura !== assinatura) {
+        envio = {
+          assinatura,
+          chave: Array.from(aleatorio(), (b) => b.toString(16).padStart(2, "0")).join(""),
+        };
+        envios.set(n, envio);
+      }
+      const resposta = await chamar("enviar", n, {
+        itens,
+        valorTotalEsperado,
+        chaveEnvio: envio.chave,
+      });
+      if (envios.get(n) === envio) envios.delete(n);
+      return resposta;
+    },
+    revisar: (n, itens, valorTotalEsperado) => chamar("revisar", n, { itens, valorTotalEsperado }),
     vincular: (n, sair = false) => chamar("vincular", n, { sair }),
     solicitar: (n, tipo, semVisita = false) => chamar("chamar", n, { tipo }, !semVisita),
     apagar(n) {
       memoria.delete(n);
+      envios.delete(n);
       try {
         storage?.removeItem(chave(n));
       } catch {}
+    },
+    credencialPagamento(n) {
+      return { mesa: n, segredo: segredo(n) };
     },
   };
 }
@@ -87,10 +132,10 @@ function bancoVisitaMesaUI() {
   return appVisitaMesaProtegidaUI ? appVisitaMesaProtegidaUI.firestore() : db;
 }
 async function iniciarMesaProtegidaUI(numero) {
-  const dados = await mesaProtegidaUI.estado(numero);
+  const dados = await mesaProtegidaUI.abrir(numero);
   mesaAutoatendimentoAtual = dados.mesa;
   mesaAutoatendimentoId = dados.mesa.id;
-  let anterior = await mesaProtegidaUI.retomar(numero);
+  let anterior = dados;
   if (anterior.rascunhoExpirado) {
     limparRascunhoAntigoAutoUI();
     anterior = { sessao: null };
@@ -101,12 +146,21 @@ async function iniciarMesaProtegidaUI(numero) {
     salvarIdentificacaoSessaoAutoUI(anterior.sessao.id);
     return mostrarSessaoAutoatendimento();
   }
-  if (dados.mesa.ocupada) return mostrarMesaBloqueadaAutoatendimento();
-  const cliente = await recuperarContaSalvaAutoUI();
-  if (cliente && !cliente.precisaCriarSenha) return criarSessaoMesaProtegidaUI(cliente.nome);
-  mostrarIdentificacaoAutoatendimento();
+  if (dados.mesa.ocupada && !dados.pagamentoAntecipado)
+    return mostrarMesaBloqueadaAutoatendimento();
+  const entrada = mostrarIdentificacaoAutoatendimento();
+  const cliente = await recuperarContaSalvaAutoUI(true);
+  if (!cliente || cliente.precisaCriarSenha || !entrada?.isConnected) return;
+  // Quem já começou a digitar mantém a tela. O servidor vincula a conta ao confirmar.
+  if (!entrada.value && document.activeElement !== entrada)
+    return criarSessaoMesaProtegidaUI(cliente.nome);
 }
+let iniciandoSessaoMesaProtegidaUI = false;
 async function criarSessaoMesaProtegidaUI(nome) {
+  if (iniciandoSessaoMesaProtegidaUI) return;
+  iniciandoSessaoMesaProtegidaUI = true;
+  const botao = document.getElementById("btn-comecar-auto");
+  if (botao) botao.disabled = true;
   try {
     const r = await mesaProtegidaUI.iniciar(mesaAutoatendimentoAtual.numero, nome);
     if (r.sessaoEncerrada) return mostrarAtendimentoEncerradoAutoUI();
@@ -115,6 +169,9 @@ async function criarSessaoMesaProtegidaUI(nome) {
     await mostrarSessaoAutoatendimento();
   } catch (e) {
     mostrarAvisoUI(e.message, "conferir");
+  } finally {
+    iniciandoSessaoMesaProtegidaUI = false;
+    if (botao) botao.disabled = false;
   }
 }
 let enviandoMesaProtegidaUI = false;
@@ -128,9 +185,26 @@ async function enviarMesaProtegidaUI() {
   );
   if (b) b.disabled = true;
   try {
-    if (!(await confirmarOperacao("Enviar pedido ao chapeiro?"))) return;
-    concluirCarregamento = iniciarCarregamentoUI("Enviando seu pedido para a cozinha…");
-    const r = await mesaProtegidaUI.enviar(
+    const antecipado = sessaoAutoatendimentoAtual.pagamentoAntecipado;
+    if (
+      !antecipado &&
+      !(await confirmarOperacao(
+        antecipado ? "Conferir o pedido e seguir para o pagamento?" : "Enviar pedido ao chapeiro?",
+      ))
+    )
+      return;
+    concluirCarregamento = iniciarCarregamentoUI(
+      antecipado ? "Preparando o pagamento do pedido…" : "Enviando seu pedido para a cozinha…",
+    );
+    if (antecipado) await carregarPagamentoMesaUI();
+    if (sessaoAutoatendimentoAtual.editandoPagamento)
+      await chamarPagamentoOnlineUI(
+        "trocarCobranca",
+        mesaProtegidaUI.credencialPagamento(Number(sessaoAutoatendimentoAtual.mesaNumero)),
+      );
+    const r = await mesaProtegidaUI[
+      sessaoAutoatendimentoAtual.editandoPagamento ? "revisar" : "enviar"
+    ](
       mesaAutoatendimentoAtual.numero,
       carrinhoAutoatendimento,
       carrinhoAutoatendimento.reduce((s, i) => s + Number(i.subtotal || 0), 0),

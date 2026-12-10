@@ -5,6 +5,8 @@ const {
   fretePorRotaConfigurado,
 } = require("./_lib/pedido-publico-runtime.cjs");
 function criarHandlerPedidoPublico({
+  camposExtras = [],
+  informacoes = () => ({}),
   obterServico = obterServicoPedidoPublico,
   estaConfigurado = configurado,
   fretePorRota = fretePorRotaConfigurado,
@@ -12,6 +14,9 @@ function criarHandlerPedidoPublico({
     "frete",
     "conferir",
     "salvar",
+    "conferirRevisao",
+    "revisar",
+    "cancelarPendente",
     "recuperar",
     "perfil",
     "cupons",
@@ -37,6 +42,7 @@ function criarHandlerPedidoPublico({
     if (req.method === "GET")
       return responder(200, {
         disponivel: estaConfigurado(),
+        ...informacoes(),
         ...(acoes.includes("frete") && fretePorRota() ? { fretePorRota: true } : {}),
       });
     if (req.method !== "POST") {
@@ -75,6 +81,7 @@ function criarHandlerPedidoPublico({
       )
         throw new ErroRecuperacao(400, "Ação inválida.");
       const resultado = await servico[dados.acao]({
+        ...Object.fromEntries(camposExtras.map((campo) => [campo, dados[campo]])),
         pedido: dados.pedido,
         chave: dados.chave,
         codigo: dados.codigo,

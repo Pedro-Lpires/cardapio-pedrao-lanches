@@ -1,0 +1,123 @@
+.controle-loja-ui {
+  display: grid;
+  gap: 18px;
+}
+.controle-loja-ui p {
+  margin: 0;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.controle-loja-ui small {
+  display: block;
+  margin-top: 4px;
+  color: #ccc;
+}
+.controle-loja-ui [data-estado],
+.controle-loja-ui fieldset,
+.controle-loja-ui .loja-dia {
+  padding: 14px;
+  border: 1px solid #555;
+  border-radius: 10px;
+  background: #242424;
+  min-width: 0;
+}
+.controle-loja-ui [data-estado] {
+  display: grid;
+  gap: 12px;
+}
+.controle-loja-ui form,
+.controle-loja-ui [data-semana] {
+  display: grid;
+  gap: 14px;
+}
+.controle-loja-ui legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+.controle-loja-ui .controle-loja-acoes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.controle-loja-ui button {
+  margin: 0;
+  min-height: 42px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.controle-loja-ui label {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+}
+.controle-loja-ui .loja-horas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.controle-loja-ui input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  margin: 0;
+  background: #191919;
+  color: white;
+  border: 1px solid #666;
+  border-radius: 8px;
+  font-size: 16px;
+}
+.controle-loja-ui label.loja-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.controle-loja-ui input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  accent-color: #ed0017;
+}
+.controle-loja-ui .loja-excecao {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #555;
+  font-size: 14px;
+}
+.controle-loja-ui .loja-excecao > div {
+  min-width: 0;
+  width: 100%;
+}
+.controle-loja-ui .loja-agenda-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.controle-loja-ui .loja-agenda-salva {
+  color: #8eebb3;
+  font-weight: 700;
+}
+.controle-loja-ui .loja-agenda-pendente {
+  color: #ffda8a;
+  font-weight: 700;
+}
+.controle-loja-ui .controle-loja-acoes:has(> button:only-child) {
+  grid-template-columns: 1fr;
+}
+.controle-loja-ui .loja-excecao button {
+  font-size: 12px;
+  min-height: 36px;
+}
+.controle-loja-ui .loja-tipo-opcao {
+  padding: 14px;
+  margin: 10px 0;
+  background: #242424;
+  border: 1px solid #555;
+  border-radius: 10px;
+}

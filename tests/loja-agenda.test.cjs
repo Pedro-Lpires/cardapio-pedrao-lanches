@@ -1,0 +1,126 @@
+const fs = require("node:fs"),
+  vm = require("node:vm"),
+  assert = require("node:assert/strict");
+const clone = (v) => JSON.parse(JSON.stringify(v));
+class Elemento {
+  constructor() {
+    this.children = [];
+    this.value = "";
+    this.checked = false;
+    this.isConnected = true;
+    this.classList = { add() {} };
+  }
+  append(...filhos) {
+    this.children.push(...filhos);
+  }
+  replaceChildren() {
+    this.children = [];
+  }
+  remove() {
+    this.removido = true;
+  }
+  focus() {}
+}
+let box,
+  janelas = 0,
+  dados = { aberta: true, canais: { site: true, mesa: true } };
+function criarBox() {
+  janelas++;
+  const b = new Elemento();
+  const campos = new Map();
+  const acoes = ["alternar", "site", "programado"].map((acao) =>
+    Object.assign(new Elemento(), { dataset: { acao } }),
+  );
+  b.querySelector = (seletor) => {
+    if (seletor === '[data-acao="alternar"]') return acoes[0].removido ? null : acoes[0];
+    if (!campos.has(seletor)) campos.set(seletor, new Elemento());
+    return campos.get(seletor);
+  };
+  b.querySelectorAll = (seletor) =>
+    seletor === "[data-acao]" || seletor === "button"
+      ? acoes
+      : Array.from({ length: 7 }, () => ({
+          querySelector: (s) =>
+            s === "[data-ativo]"
+              ? { checked: true }
+              : { value: s === "[data-abre]" ? "18:00" : "01:00" },
+        }));
+  return b;
+}
+const ref = {
+  get: async () => ({ data: () => clone(dados) }),
+  set: async (p) => {
+    dados = { ...dados, ...clone(p) };
+  },
+};
+const ctx = vm.createContext({
+  financeiroLiberado: false,
+  document: { createElement: () => new Elemento() },
+  telaSuporteAdmin: () => (box = criarBox()),
+  janelaProducaoOperacao: () => (box = criarBox()),
+  escaparOperacao: String,
+  serializarOperacao: JSON.stringify,
+  db: {
+    collection: () => ({ doc: () => ref }),
+    runTransaction: async (fn) =>
+      fn({
+        get: ref.get,
+        set: async (r, p) => {
+          dados = clone(p);
+        },
+      }),
+  },
+});
+vm.runInContext(fs.readFileSync("js/loja-regras.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync("js/loja-admin-ui.js", "utf8"), ctx);
+function textos(el) {
+  return [el.textContent || "", ...el.children.map(textos)].join(" ");
+}
+async function testar() {
+  await ctx.abrirAgendaLojaFinanceiroUI();
+  assert.equal(janelas, 0, "Agenda exige financeiro liberado");
+  await ctx.abrirControleLojaUI();
+  assert.equal(box.querySelector("form").removido, true, "ADM normal só mantém controle rápido");
+  ctx.financeiroLiberado = true;
+  await ctx.abrirAgendaLojaFinanceiroUI();
+  assert.ok(!box.querySelector("form").removido);
+  for (const [data, nome, fim] of [
+    ["2026-12-25", "Natal", "04:00"],
+    ["2026-12-31", "Ano-Novo", "06:00"],
+  ]) {
+    box.querySelector("[data-data]").value = data;
+    box.querySelector("[data-nome]").value = nome;
+    box.querySelector("fieldset:last-of-type [data-abre]").value = "18:00";
+    box.querySelector("fieldset:last-of-type [data-fecha]").value = fim;
+    box.querySelector("[data-adicionar]").onclick();
+  }
+  assert.match(textos(box.querySelector("[data-excecoes]")), /Natal/);
+  assert.match(textos(box.querySelector("[data-excecoes]")), /Ano-Novo/);
+  assert.match(textos(box.querySelector("[data-excecoes]")), /ainda não salva/);
+  assert.equal(dados.excecoes, undefined);
+  await box.querySelector("form").onsubmit({ preventDefault() {} });
+  assert.equal(Object.keys(dados.excecoes).length, 2);
+  assert.equal(dados.excecoes["2026-12-25"].fecha, "04:00");
+  assert.equal(dados.excecoes["2026-12-31"].fecha, "06:00");
+  assert.match(textos(box.querySelector("[data-excecoes]")), /✓ Programada/);
+  assert.match(textos(box.querySelector("[data-excecoes]")), /26\/12\/2026/);
+  assert.match(textos(box.querySelector("[data-excecoes]")), /01\/01\/2027/);
+  assert.equal(dados.canais.site, true, "Salvar a agenda não altera o modo manual");
+  await ctx.abrirAgendaLojaFinanceiroUI();
+  const agenda = box.querySelector("[data-excecoes]");
+  assert.match(textos(agenda), /Natal/);
+  assert.match(textos(agenda), /Ano-Novo/);
+  agenda.children[1].children[1].children[0].onclick();
+  assert.equal(box.querySelector("[data-data]").value, "2026-12-25");
+  assert.equal(box.querySelector("[data-nome]").value, "Natal");
+  agenda.children[1].children[1].children[1].onclick();
+  await box.querySelector("form").onsubmit({ preventDefault() {} });
+  assert.deepEqual(Object.keys(dados.excecoes), ["2026-12-31"]);
+  console.log(
+    "PASS: agenda só no financeiro, duas datas salvas, confirmação visual, madrugada, reabertura, edição e remoção.",
+  );
+}
+testar().catch((erro) => {
+  console.error(erro);
+  process.exitCode = 1;
+});

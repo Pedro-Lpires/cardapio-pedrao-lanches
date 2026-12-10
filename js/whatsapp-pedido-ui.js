@@ -75,7 +75,11 @@ document.addEventListener("DOMContentLoaded", () => {
       if (nome === "confirmarEEnviar" && !document.querySelector(".check-pagamento:checked"))
         return enviar(...args); // A mensagem de campo obrigatório é imediata.
       enviando = true;
-      reservarWhatsPedidoUI(); // Antes do primeiro await, durante o toque do cliente.
+      const online =
+        typeof configLojaPublicaUI !== "undefined" &&
+        typeof modoPagamentoLojaUI === "function" &&
+        modoPagamentoLojaUI(configLojaPublicaUI, "site") !== "normal";
+      if (!online) reservarWhatsPedidoUI(); // Somente o envio pelo WhatsApp precisa reservar outra aba.
       const concluirCarregamento = iniciarCarregamentoUI("Conferindo e salvando seu pedido…");
       try {
         return await enviar(...args);

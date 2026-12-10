@@ -6,7 +6,7 @@
 
 let vendasFirebase = [];
 let periodoAtualAdmin = "hoje";
-const firebaseConfig = {
+const firebaseConfig = globalThis.firebaseConfigPreview ?? {
   apiKey: "AIzaSyD2ZQbBk5zTlkwh91cQ3HF-ZBpXzFE3IQk",
   authDomain: "pedrao-lanches.firebaseapp.com",
   projectId: "pedrao-lanches",
@@ -21,7 +21,17 @@ const db = typeof dbEquipeProtegidaUI === "function" ? dbEquipeProtegidaUI() : f
 let pararPedidosAdmin = null;
 let chaveConsultaPedidosAdmin = "";
 let viradaPedidosAdmin = null;
-function consultarPedidosPeriodoAdmin(periodo = "hoje") {
+let versaoConsultaPedidosAdmin = 0;
+async function consultarPedidosPeriodoAdmin(periodo = "hoje") {
+  const versao = ++versaoConsultaPedidosAdmin;
+  if (typeof inicializacaoEquipeProtegidaUI !== "undefined") await inicializacaoEquipeProtegidaUI;
+  if (versao !== versaoConsultaPedidosAdmin) return;
+  if (
+    typeof equipeProtegidaAtivaUI === "function" &&
+    equipeProtegidaAtivaUI() &&
+    (typeof perfilEquipeProtegidaUI === "undefined" || perfilEquipeProtegidaUI?.admin !== true)
+  )
+    return;
   const agora = new Date();
   const janela = janelaOperacionalOperacao();
   let inicio = janela.inicio;
@@ -49,8 +59,17 @@ function consultarPedidosPeriodoAdmin(periodo = "hoje") {
         listarPedidosAdmin(periodoAtualAdmin);
       },
       (erro) => {
+        pararPedidosAdmin = null;
+        chaveConsultaPedidosAdmin = "";
+        clearTimeout(viradaPedidosAdmin);
         const box = document.getElementById("lista-pedidos-admin");
-        if (box) box.textContent = "Não foi possível carregar os pedidos: " + erro.message;
+        if (box) {
+          box.textContent = "Não foi possível carregar os pedidos. ";
+          const repetir = document.createElement("button");
+          repetir.textContent = "Tentar novamente";
+          repetir.onclick = () => consultarPedidosPeriodoAdmin(periodoAtualAdmin);
+          box.append(repetir);
+        }
       },
     );
   viradaPedidosAdmin = setTimeout(
@@ -59,6 +78,7 @@ function consultarPedidosPeriodoAdmin(periodo = "hoje") {
   );
 }
 window.addEventListener("pagehide", () => {
+  versaoConsultaPedidosAdmin++;
   pararPedidosAdmin?.();
   pararPedidosAdmin = null;
   clearTimeout(viradaPedidosAdmin);
@@ -80,11 +100,7 @@ function processar(periodo) {
 window.onload = () => processar("hoje");
 
 async function toggleLoja() {
-  const ref = db.collection("config").doc("loja");
-  const doc = await lerComPrazoUI(ref.get());
-  const aberta = !(doc.exists ? doc.data().aberta : true);
-  await ref.set({ aberta }, { merge: true });
-  mostrarAvisoUI(aberta ? "Loja aberta." : "Loja fechada.");
+  return abrirControleLojaUI();
 }
 function limparTelefoneAdmin(valor) {
   return valor.replace(/\D/g, "");
@@ -108,7 +124,7 @@ async function buscarClienteAdmin(chave = null) {
     telefoneFinal = telefone;
   }
 
-  if (!doc || !doc.exists) {
+  if ((!doc || !doc.exists) && telefone.length < 10) {
     const snapCodigo = await db
       .collection("clientes")
       .where("codigoAtivacao", "==", busca)
@@ -160,7 +176,7 @@ async function buscarClienteAdmin(chave = null) {
   }
 
   const c =
-    typeof sincronizarRankMensalClienteUI === "function"
+    !doc.data().rankMensal?.importadoEm && typeof sincronizarRankMensalClienteUI === "function"
       ? (await sincronizarRankMensalClienteUI(telefoneFinal)) || doc.data()
       : doc.data();
 
@@ -331,21 +347,19 @@ function listarPedidosAdmin(periodo = "hoje") {
       }
 
       if (periodo === "semana") {
-        const inicioSemana = new Date(agora);
-        inicioSemana.setHours(0, 0, 0, 0);
-        inicioSemana.setDate(agora.getDate() - agora.getDay());
-
-        const fimSemana = new Date(inicioSemana);
-        fimSemana.setDate(inicioSemana.getDate() + 6);
-        fimSemana.setHours(23, 59, 59, 999);
-
-        return dataPedido >= inicioSemana && dataPedido <= fimSemana;
+        const inicioSemana = new Date(janelaOperacionalOperacao().inicio);
+        inicioSemana.setUTCDate(inicioSemana.getUTCDate() - inicioSemana.getUTCDay());
+        return (
+          dataPedido.getTime() >= inicioSemana.getTime() &&
+          dataPedido.getTime() < inicioSemana.getTime() + 7 * 86400000
+        );
       }
 
       if (periodo === "mes") {
+        const dia = new Date(janelaOperacionalOperacao().inicio);
         return (
-          dataPedido.getMonth() === agora.getMonth() &&
-          dataPedido.getFullYear() === agora.getFullYear()
+          dataPedido.getTime() >= Date.UTC(dia.getUTCFullYear(), dia.getUTCMonth(), 1, 14) &&
+          dataPedido.getTime() < Date.UTC(dia.getUTCFullYear(), dia.getUTCMonth() + 1, 1, 14)
         );
       }
 
@@ -456,7 +470,8 @@ function listarPedidosAdmin(periodo = "hoje") {
         <p><b>Pagamento:</b> ${escaparOperacao(pedido.pagamento || "-")}</p>
         <p><b>Código cliente:</b> ${escaparOperacao(pedido.codigoCliente || "-")}</p>
 
-        <p><b>Total pago:</b> R$ ${Number(pedido.valorTotal || 0).toFixed(2)}</p>
+        <p><b>Total do pedido:</b> R$ ${Number(pedido.valorTotal || 0).toFixed(2)}</p>
+        <p><b>Recebido:</b> ${moedaOperacao(recebimentosPedidoOperacao(pedido).reduce((s, r) => s + Number(r.valor || 0), 0))}</p>
 
         <p><b>Valor itens:</b> R$ ${valorItens.toFixed(2)}</p>
 <p><b>Acréscimos:</b> R$ ${valorAdicionais.toFixed(2)}</p>
@@ -607,7 +622,7 @@ async function listarPedidosClienteAdmin(telefone) {
                     <strong>Pedido #${numeroCliente}</strong><br>
                     <small>${p.data ? new Date(p.data).toLocaleString("pt-BR") : ""}</small>
 
-                    <p><strong>Total pago:</strong> R$ ${Number(p.valorTotal || 0).toFixed(2)}</p>
+                    <p><strong>Total do pedido:</strong> R$ ${Number(p.valorTotal || 0).toFixed(2)}</p>
                     <p><strong>Desconto:</strong> R$ ${Number(p.descontoFidelidade || 0).toFixed(2)}</p>
                     <p>${itens}</p>
 
@@ -1143,11 +1158,18 @@ function textoCompletoProduto(itemCarrinho) {
   const produto = buscarProdutoAtual(itemCarrinho.nome);
   return normalizarTextoCupomComTipo(`${itemCarrinho.nome} ${produto?.desc || ""}`);
 }
-async function listarMensagensAdmin() {
+let clienteMensagensAdminAtualUI = null;
+async function listarMensagensAdmin(clienteId = clienteMensagensAdminAtualUI) {
   const box = document.getElementById("lista-mensagens-admin");
   box.innerHTML = "<p>Buscando mensagens...</p>";
 
-  const clientesSnap = await db.collection("clientes").get();
+  if (!clienteId) {
+    box.textContent = "Selecione um cliente para consultar as mensagens antigas.";
+    return;
+  }
+  clienteMensagensAdminAtualUI = clienteId;
+  const clienteDoc = await db.collection("clientes").doc(clienteId).get();
+  const clientesSnap = { docs: clienteDoc.exists ? [clienteDoc] : [] };
 
   let html = "";
 
@@ -1159,6 +1181,7 @@ async function listarMensagensAdmin() {
       .doc(clienteDoc.id)
       .collection("mensagens")
       .orderBy("data", "desc")
+      .limit(50)
       .get();
 
     msgSnap.forEach((doc) => {
@@ -1201,37 +1224,31 @@ async function responderMensagemAdmin(clienteId) {
     lida: false,
   });
 
-  listarMensagensAdmin();
+  listarMensagensAdmin(clienteId);
 }
 let chamadoAdminAberto = null;
 let clienteChamadoAdmin = null;
 
-async function listarChamadosAdmin(status = "aberto", categoriaFiltro = "todos") {
+async function listarChamadosAdmin(status = "aberto", categoriaFiltro = "todos", cursor = null) {
   const box = document.getElementById("lista-chamados-admin");
 
   box.innerHTML = "<p>Buscando chamados...</p>";
 
-  const clientesSnap = await db.collection("clientes").get();
-  let chamados = [];
-
-  for (const clienteDoc of clientesSnap.docs) {
-    const cliente = clienteDoc.data();
-
-    const snap = await db.collection("clientes").doc(clienteDoc.id).collection("chamados").get();
-
-    snap.forEach((doc) => {
-      const c = doc.data();
-
-      if (status !== "todos" && c.status !== status) return;
-      if (categoriaFiltro !== "todos" && c.categoria !== categoriaFiltro) return;
-      chamados.push({
-        id: doc.id,
-        clienteId: clienteDoc.id,
-        cliente,
-        ...c,
-      });
+  let pagina;
+  try {
+    pagina = await chamarConsultasAdminUI("suporte", {
+      status,
+      categoria: categoriaFiltro,
+      cursor,
     });
+  } catch (e) {
+    box.textContent = e.message;
+    return;
   }
+  const chamados = pagina.chamados.map((c) => ({
+    ...c,
+    cliente: { nome: c.clienteNome || "Cliente", telefone: c.clienteTelefone || c.clienteId },
+  }));
 
   // chamados.sort((a, b) => new Date(b.atualizadoEm || b.criadoEm) - new Date(a.atualizadoEm || a.criadoEm));
 
@@ -1267,7 +1284,7 @@ async function listarChamadosAdmin(status = "aberto", categoriaFiltro = "todos")
                 <p><b>Cliente:</b> ${escaparOperacao(c.clienteNome || c.cliente.nome || "-")}</p>
                 <p><b>Telefone:</b> ${escaparOperacao(c.clienteTelefone || c.cliente.telefone || c.clienteId)}</p>
                 <p><b>Tipo:</b> ${categoria}</p>
-                <p><b>Status:</b> ${c.status}</p>
+                <p><b>Status:</b> ${escaparOperacao(c.status)}</p>
                  <button type="button" onclick="abrirChamadoAdmin('${c.clienteId}', '${c.id}')">
     Abrir conversa
 </button>
@@ -1281,6 +1298,18 @@ async function listarChamadosAdmin(status = "aberto", categoriaFiltro = "todos")
   });
 
   box.innerHTML = html;
+  if (pagina.cursor) {
+    const proxima = document.createElement("button");
+    proxima.textContent = "Próximos 50 chamados";
+    proxima.onclick = () => listarChamadosAdmin(status, categoriaFiltro, pagina.cursor);
+    box.append(proxima);
+  }
+  if (cursor) {
+    const primeira = document.createElement("button");
+    primeira.textContent = "Voltar aos mais recentes";
+    primeira.onclick = () => listarChamadosAdmin(status, categoriaFiltro);
+    box.append(primeira);
+  }
 }
 function telaSuporteAdmin(id, titulo, aoFechar) {
   let conteudo = document.getElementById(id);
@@ -1582,7 +1611,7 @@ async function togglePedidosClienteSuporteAdmin(clienteId, chamadoId) {
 
                 <p><b>Tipo:</b> ${p.tipo || "-"}</p>
                 <p><b>Pagamento:</b> ${p.pagamento || "-"}</p>
-                <p><b>Total pago:</b> R$ ${Number(p.valorTotal || 0).toFixed(2)}</p>
+                <p><b>Total do pedido:</b> R$ ${Number(p.valorTotal || 0).toFixed(2)}</p>
                 <p><b>Antes do desconto:</b> R$ ${Number(p.valorAntesDesconto || p.valorTotal || 0).toFixed(2)}</p>
         
                 <p><b>Desconto fidelidade:</b> R$ ${Number(p.descontoFidelidade || 0).toFixed(2)}</p>

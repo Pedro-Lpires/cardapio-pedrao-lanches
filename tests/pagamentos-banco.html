@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Pagamento fictício · Pedrão</title>
+    <style>
+      body {
+        margin: 30px auto;
+        padding: 20px;
+        max-width: 440px;
+        background: #151515;
+        color: #fff;
+        font: 18px Arial;
+        line-height: 1.6;
+      }
+      button {
+        display: block;
+        width: 100%;
+        padding: 15px;
+        margin: 18px 0;
+        background: #e90016;
+        color: #fff;
+        border: 0;
+        border-radius: 10px;
+        font: inherit;
+      }
+      section {
+        padding: 20px;
+        border: 1px solid #666;
+        border-radius: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Pagamento de teste</h1>
+    <p>Simulação local. Não use aplicativo de banco ou cartão real.</p>
+    <section>
+      <p id="dados">Carregando…</p>
+      <button data-acao="aprovar">Simular pagamento aprovado</button
+      ><button data-acao="recusar">Simular pagamento recusado</button>
+      <p id="status" role="status"></p>
+      <button type="button" id="voltar-pedido">Voltar ao pedido</button>
+    </section>
+    <script>
+      const p = new URLSearchParams(location.search),
+        rota =
+          "/tests/pagamentos-api/" +
+          p.get("teste") +
+          "/banco?ordem=" +
+          encodeURIComponent(p.get("ordem"));
+      const destino = new URL(p.get("retorno") || "/tests/pagamentos-previa.html", location.origin);
+      const retornar = () =>
+        location.assign(
+          destino.origin === location.origin ? destino.href : "/tests/pagamentos-previa.html",
+        );
+      document.getElementById("voltar-pedido").onclick = retornar;
+      async function carregar(acao) {
+        const r = await fetch(
+          rota,
+          acao
+            ? {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ acao }),
+              }
+            : {},
+        );
+        const d = await r.json();
+        if (!r.ok) {
+          document.getElementById("status").textContent = d.erro;
+          return;
+        }
+        document.getElementById("dados").textContent =
+          ({ PIX: "Pix", CREDIT_CARD: "Crédito", DEBIT_CARD: "Débito" }[d.forma] || d.forma) +
+          " · " +
+          d.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+        document.getElementById("status").textContent =
+          d.status === "PAID"
+            ? "✓ Pagamento fictício aprovado. Voltando ao pedido…"
+            : d.status === "DECLINED"
+              ? "Pagamento recusado. Nenhum valor foi recebido."
+              : "Aguardando simulação.";
+        if (acao === "aprovar" && d.status === "PAID") setTimeout(retornar, 900);
+      }
+      for (const b of document.querySelectorAll("button[data-acao]"))
+        b.onclick = () =>
+          carregar(b.dataset.acao).catch(
+            () =>
+              (document.getElementById("status").textContent =
+                "Não foi possível concluir o teste."),
+          );
+      carregar();
+    </script>
+  </body>
+</html>

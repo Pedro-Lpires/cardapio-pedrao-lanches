@@ -49,11 +49,11 @@ async function conferirValidadeRascunhoAutoUI() {
   }
 }
 
-async function recuperarContaSalvaAutoUI() {
+async function recuperarContaSalvaAutoUI(protegida = false) {
   if (typeof acessoClienteSenhaUI !== "undefined") {
     try {
-      if (await window.acessoClienteSenhaUI.ativo())
-        return await window.acessoClienteSenhaUI.restaurar();
+      if (protegida || (await window.acessoClienteSenhaUI.ativo()))
+        return await window.acessoClienteSenhaUI.restaurar({ pularAnonimo: protegida });
     } catch {
       return null;
     }

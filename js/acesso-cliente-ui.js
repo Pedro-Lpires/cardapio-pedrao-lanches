@@ -28,7 +28,7 @@ function criarAcessoClienteUI({
     const res = await fetchHttp("/api/acesso-cliente", {
       method: "POST",
       cache: "no-store",
-      credentials: "omit",
+      credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
       referrerPolicy: "no-referrer",
       headers: {
         "Content-Type": "application/json",
@@ -73,7 +73,11 @@ function criarAcessoClienteUI({
   }
   return {
     ativo,
-    async restaurar() {
+    async restaurar({ pularAnonimo = false } = {}) {
+      if (pularAnonimo && !(await usuarioAtual())) {
+        limparLegado();
+        return null;
+      }
       if (!(await ativo())) return null;
       return perfil();
     },

@@ -4,7 +4,7 @@ const fs = require("node:fs"),
 const clone = (x) => JSON.parse(JSON.stringify(x));
 function banco(inicial, falhar = false) {
   const dados = new Map(Object.entries(clone(inicial)));
-  const ref = (path) => ({ path, id: path.split("/").at(-1) });
+  const ref = (path) => ({ path, id: path.split("/").at(-1), get: async () => snap(path) });
   const snap = (path) => ({
     ...ref(path),
     exists: dados.has(path),
@@ -69,6 +69,60 @@ const inicial = {
 const ctx = vm.createContext({ Date, Set });
 vm.runInContext(fs.readFileSync("js/mesas-limpeza.js", "utf8"), ctx);
 (async () => {
+  const pedidoPago = {
+    comandaId: "c1",
+    valorPago: 15,
+    recebimentosPedido: [{ valor: 15, forma: "Pix", pagoEm: 10 }],
+    cancelado: false,
+  };
+  const vinculado = {
+    ...inicial,
+    "comandas/c1": {
+      ...inicial["comandas/c1"],
+      pedidoOrigemId: "p1",
+      pagamentos: [{ valorPago: 15, formas: [{ forma: "Pix", valor: 15 }], pagoEm: 10 }],
+    },
+    "pedidos/p1": pedidoPago,
+    "pedidos/p2": { comandaId: "c1", cancelado: false },
+    "pedidos/alheio": { comandaId: "outra", cancelado: false },
+  };
+  ctx.db = banco(vinculado);
+  await assert.rejects(
+    () => ctx.cancelarComandasMesasOperacao({ comandaId: "c1" }),
+    /pagamento registrado/,
+  );
+  assert.deepEqual(Object.fromEntries(ctx.db.dados), vinculado);
+  await ctx.cancelarComandasMesasOperacao({ comandaId: "c1", pagamentosConfirmados: true });
+  for (const id of ["p1", "p2"]) assert.equal(ctx.db.dados.get("pedidos/" + id).cancelado, true);
+  assert.deepEqual(
+    ctx.db.dados.get("pedidos/p1").recebimentosPedido,
+    pedidoPago.recebimentosPedido,
+  );
+  assert.equal(ctx.db.dados.get("pedidos/alheio").cancelado, false);
+  ctx.db = banco(vinculado, true);
+  await assert.rejects(
+    () => ctx.cancelarComandasMesasOperacao({ comandaId: "c1", pagamentosConfirmados: true }),
+    /rede/,
+  );
+  assert.deepEqual(
+    Object.fromEntries(ctx.db.dados),
+    vinculado,
+    "Falha não cancela só metade do vínculo",
+  );
+  ctx.db = banco({ "comandas/sem-mesa": { status: "Aberta", mesa: null, pagamentos: [] } });
+  await ctx.cancelarComandasMesasOperacao({ comandaId: "sem-mesa" });
+  assert.equal(ctx.db.dados.get("comandas/sem-mesa").status, "Cancelada");
+  ctx.db = banco({
+    ...inicial,
+    "comandas/legado-string": { mesa: "1", status: "Aberta", pagamentos: [] },
+  });
+  await ctx.cancelarComandasMesasOperacao({ comandaId: "legado-string" });
+  assert.equal(ctx.db.dados.get("comandas/legado-string").status, "Cancelada");
+  assert.equal(
+    ctx.db.dados.get("mesas/m1").ocupada,
+    true,
+    "Outra comanda da mesma mesa preserva ocupacao",
+  );
   ctx.db = banco(inicial);
   await assert.rejects(
     () => ctx.cancelarComandasMesasOperacao({ comandaId: "c2" }),

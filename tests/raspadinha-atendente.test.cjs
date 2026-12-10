@@ -19,6 +19,7 @@ const abrirOriginal = ctx.abrirResgateRaspadinha;
 let argumentos;
 ctx.abrirResgateRaspadinha = (...args) => (argumentos = args);
 iniciar();
+assert.equal(botaoMenu.textContent, "Raspadinha");
 botaoMenu.onclick({ type: "click" });
 assert.deepEqual(argumentos, [], "O evento do clique não pode ativar somenteConsultar");
 ctx.abrirResgateRaspadinha = abrirOriginal;

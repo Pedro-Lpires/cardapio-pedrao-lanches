@@ -550,10 +550,13 @@ dialog.ui-caixa.raspa-consulta-atendente {
 /* Limpeza de encerramento separada dos botões das mesas. */
 .mesas-limpeza-acoes-ui {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   justify-content: flex-end;
   margin: 4px 0 18px;
 }
-.mesas-limpeza-acoes-ui .mesas-limpar-ui {
+.mesas-limpeza-acoes-ui > button {
+  flex: 1 1 160px;
   width: auto;
   min-height: 40px;
   margin: 0;
@@ -562,4 +565,7 @@ dialog.ui-caixa.raspa-consulta-atendente {
   border: 1px solid #b85661;
   color: #fff;
   font-size: 14px;
+}
+.mesas-limpeza-acoes-ui [data-desocupar-mesa][hidden] {
+  display: none;
 }

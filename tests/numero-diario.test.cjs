@@ -73,7 +73,7 @@ vm.runInContext(
   assert.equal(dados.get("config/contadorPedidos").ultimoNumero, 999);
   agora = Date.parse("2026-10-19T01:59:00-04:00");
   assert.equal(await ctx.salvarPedidoFirebase({ dataMs: agora }), 5);
-  agora = Date.parse("2026-10-19T02:00:00-04:00");
+  agora = Date.parse("2026-10-19T10:00:00-04:00");
   assert.equal(await ctx.salvarPedidoFirebase({ dataMs: agora }), 1);
   assert.equal(dados.get("pedidos/novo5").numeroDia, 1);
   assert.equal(dados.get("pedidos/novo5").diaOperacional, "2026-10-19");
@@ -92,7 +92,7 @@ vm.runInContext(
   assert(impresso.includes("Entrega 1"));
   assert(!fonte.includes("PEDIDO #${numeroPedido}"));
   console.log(
-    "PASS: contador diário, concorrência, histórico existente, virada às 02h, cliente sem número e impressão do motoboy sem localização.",
+    "PASS: contador diário, concorrência, histórico existente, virada às 10h, cliente sem número e impressão do motoboy sem localização.",
   );
 })().catch((e) => {
   console.error(e);

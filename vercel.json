@@ -1,6 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci --omit=optional",
+  "buildCommand": "node api/_lib/preparar-preview.cjs",
+  "outputDirectory": "public",
   "headers": [
     {
       "source": "/(.*)",
@@ -14,6 +16,11 @@
           "value": "base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
         }
       ]
+    },
+    {
+      "source": "/(css|js)/(.*)",
+      "has": [{ "type": "query", "key": "v" }],
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
     },
     {
       "source": "/(admin|atendente|painel-atendente|cozinha|financeiro|autoatendimento|localizacao|recuperar-acesso|api/recuperacao-acesso|404)(.*)",

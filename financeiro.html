@@ -8,7 +8,7 @@
     <title>Financeiro — Pedrão Lanches</title>
     <link rel="icon" type="image/webp" href="images/logo-trailer.webp" />
     <!-- Estilos da página: veja GUIA-ESTILOS.md. -->
-    <link rel="stylesheet" href="css/paginas/financeiro.css?v=20261110-1" />
+    <link rel="stylesheet" href="css/paginas/financeiro.css?v=20261209-9" />
     <link rel="stylesheet" href="css/componentes/acesso-equipe.css?v=20261103-1" />
   </head>
   <body class="admin-body">
@@ -41,7 +41,7 @@
         <section>
           <h2>Conferência de caixa</h2>
           <label for="dia-financeiro"
-            >Data de referência (dia operacional das 02h às 02h, Cuiabá)</label
+            >Data de referência (dia operacional das 10h às 10h, Cuiabá)</label
           ><input id="dia-financeiro" type="date" /><label
             >Fechamento<select id="periodo-financeiro" onchange="carregarFinanceiro()">
               <option value="dia">Diário</option>
@@ -54,6 +54,19 @@
           <div id="financeiro-resumo" class="financeiro-resumo"></div>
           <canvas id="grafico-financeiro" aria-label="Recebimentos por forma de pagamento"></canvas>
           <div id="financeiro-lancamentos"></div>
+          <button type="button" onclick="abrirPedidosHistoricoFinanceiroUI()">
+            Ver pedidos do período
+          </button>
+          <p>
+            O histórico lista pedidos criados no período escolhido, sem duplicar pedidos vinculados
+            a mesas. O caixa acima considera a data dos pagamentos.
+          </p>
+        </section>
+        <section class="financeiro-agenda">
+          <h2>Agenda da loja</h2>
+          <button type="button" onclick="abrirAgendaLojaFinanceiroUI()">
+            Horários e datas especiais
+          </button>
         </section>
         <section>
           <h2>Preparar fechamento para emissão fiscal</h2>
@@ -94,20 +107,25 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-    <script src="js/acesso-equipe-ui.js?v=20261110-1"></script>
+    <script src="js/acesso-equipe-ui.js?v=20261210-1"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="js/ui-comum.js?v=20261104-4"></script>
     <script src="js/firebase-operacao.js"></script>
     <script src="js/beneficios-entrega.js?v=20261104-3"></script>
     <script src="js/rank-mensal.js?v=20261104-3"></script>
-    <script src="js/cupons-rank.js?v=20261101-1"></script>
-    <script src="js/operacao.js?v=20261104-4"></script>
-    <script src="js/financeiro-calculos.js?v=20261110-1"></script>
-    <script src="js/financeiro.js?v=20261110-1"></script>
-    <script src="js/app-ui.js?v=20261104-3"></script>
+    <script src="js/cupons-rank.js?v=20261209-9"></script>
+    <script src="js/financeiro-indice.js?v=20261209-9"></script>
+    <script src="js/admin-consultas-ui.js?v=20261210-1"></script>
+    <script src="js/operacao.js?v=20261209-12"></script>
+    <script src="js/financeiro-calculos.js?v=20261209-9"></script>
+    <script src="js/loja-regras.js?v=20261209-9"></script>
+    <script src="js/loja-admin-ui.js?v=20261209-9"></script>
+    <script src="js/financeiro-pedidos-ui.js?v=20261209-9"></script>
+    <script src="js/financeiro.js?v=20261209-9"></script>
+    <script src="js/app-ui.js?v=20261209-9"></script>
     <script src="js/raspadinhas-recuperacao.js?v=20261025-2"></script>
-    <script src="js/raspadinhas.js?v=20261025-2"></script>
-    <script src="js/fluxos-interface.js?v=20261104-4"></script>
+    <script src="js/raspadinhas.js?v=20261209-9"></script>
+    <script src="js/fluxos-interface.js?v=20261209-9"></script>
     <script src="js/janelas-fluxos.js?v=20261104-3"></script>
     <script src="js/beneficios-pedido.js?v=20261101-2"></script>
   </body>

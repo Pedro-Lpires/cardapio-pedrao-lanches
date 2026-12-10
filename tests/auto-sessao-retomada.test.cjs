@@ -174,7 +174,7 @@ function preparar() {
     "Aba antiga não cria chamados após encerrar",
   );
   const fonteAuto = fs.readFileSync("js/autoatendimento.js", "utf8");
-  let em = Date.parse("2026-11-11T05:59:59Z");
+  let em = Date.parse("2026-11-11T13:59:59Z");
   class Relogio extends Date {
     static now() {
       return em;
@@ -188,9 +188,9 @@ function preparar() {
     ),
     horario,
   );
-  assert.equal(horario.obterJanelaDiaOperacional().inicioMs, Date.parse("2026-11-10T06:00:00Z"));
+  assert.equal(horario.obterJanelaDiaOperacional().inicioMs, Date.parse("2026-11-10T14:00:00Z"));
   em += 1000;
-  assert.equal(horario.obterJanelaDiaOperacional().inicioMs, Date.parse("2026-11-11T06:00:00Z"));
+  assert.equal(horario.obterJanelaDiaOperacional().inicioMs, Date.parse("2026-11-11T14:00:00Z"));
   console.log(
     "PASS: retoma por mesa sem reenviar; legado, outra mesa/aparelho, falha temporária, fechamento/cancelamento, mesa livre, assinaturas e aba antiga bloqueada.",
   );

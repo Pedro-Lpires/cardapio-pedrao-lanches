@@ -6,7 +6,7 @@ const {
   resumoEntradasFinanceiro,
   chaveFechamentoFinanceiro,
 } = require("../js/financeiro-calculos.js");
-const iso = (ms) => new Date(ms - 21600000).toISOString().slice(0, 10);
+const iso = (ms) => new Date(ms - 50400000).toISOString().slice(0, 10);
 let p = limitesPeriodoFinanceiro("2026-10-12", "semana");
 assert.equal(iso(p.inicio), "2026-10-11");
 assert.equal(iso(p.fim), "2026-10-18");

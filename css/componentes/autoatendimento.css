@@ -166,7 +166,11 @@ body:has(#autoatendimento-app)
 }
 
 /* Título do cardápio: Galgin quando disponível, com faixa sob a palavra. */
-#area-autoatendimento .auto-cabecalho > h2 {
+#area-autoatendimento .auto-titulo-cardapio {
+  position: relative;
+  display: flow-root;
+}
+#area-autoatendimento .auto-titulo-cardapio > h2 {
   position: relative;
   width: fit-content;
   margin-left: auto;
@@ -178,7 +182,7 @@ body:has(#autoatendimento-app)
   font-size: 28px;
   line-height: 1.2;
 }
-#area-autoatendimento .auto-cabecalho > h2::after {
+#area-autoatendimento .auto-titulo-cardapio > h2::after {
   content: "";
   position: absolute;
   right: 0;
@@ -188,6 +192,28 @@ body:has(#autoatendimento-app)
   border-radius: 2px;
   background: #e00012;
   transform: skewX(-15deg);
+}
+#area-autoatendimento .auto-titulo-cardapio > .auto-chamar-discreto {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+#area-autoatendimento .auto-titulo-cardapio > .auto-chamar-discreto::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
 }
 
 /* Início no celular: aproxima identificação, busca e categorias. */
@@ -205,8 +231,11 @@ body:has(#autoatendimento-app)
   #area-autoatendimento .auto-cabecalho > hr {
     margin: 10px 0 8px;
   }
-  #area-autoatendimento .auto-cabecalho > h2 {
-    margin: 14px auto 6px;
+  #area-autoatendimento .auto-titulo-cardapio {
+    margin: 6px 0 4px;
+  }
+  #area-autoatendimento .auto-titulo-cardapio > h2 {
+    margin: 0 auto;
   }
   #area-autoatendimento .auto-busca {
     margin: 10px 14px 16px;
@@ -583,4 +612,49 @@ body:has(#autoatendimento-app)
 #combo-opcoes-tipo-auto small {
   grid-column: 2;
   font-size: 13px;
+}
+#modal-resumo-auto .resumo-auto-rodape {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 12px 8px 8px;
+  align-items: stretch;
+}
+/* A lista rola sozinha; título, total e ações permanecem visíveis. */
+#modal-resumo-auto {
+  overflow: hidden;
+}
+#modal-resumo-auto .modal-conteudo {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100dvh - 32px) !important;
+  box-sizing: border-box;
+  overflow: hidden !important;
+}
+#modal-resumo-auto #lista-resumo-auto {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+#modal-resumo-auto .modal-conteudo > :is(h2, hr, h3, .resumo-auto-rodape) {
+  flex: 0 0 auto;
+}
+#modal-resumo-auto .modal-conteudo > hr {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 8px 0 0;
+}
+#modal-resumo-auto .resumo-auto-rodape > button {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px;
+  font-size: clamp(12px, 3.4vw, 14px);
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
 }

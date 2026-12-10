@@ -3,7 +3,7 @@
  *
  * Organização e caminhos: consulte GUIA-DO-CODIGO.md.
  */
-/* Períodos civis em Cuiabá; o dia operacional termina às 02h. */
+/* Períodos civis em Cuiabá; o dia operacional termina às 10h. */
 function limitesPeriodoFinanceiro(dia, tipo = "dia") {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw Error("Selecione uma data válida.");
   const [ano, mes, d] = dia.split("-").map(Number);
@@ -23,10 +23,10 @@ function limitesPeriodoFinanceiro(dia, tipo = "dia") {
     fim = new Date(inicio);
     fim.setUTCDate(fim.getUTCDate() + 1);
   }
-  // Cuiabá UTC−04; abertura do dia às 02h = 06h UTC.
+  // Cuiabá UTC−04; abertura do dia às 10h = 14h UTC.
   return {
-    inicio: inicio.getTime() + 21600000,
-    fim: fim.getTime() + 21600000,
+    inicio: inicio.getTime() + 50400000,
+    fim: fim.getTime() + 50400000,
     rotulo:
       inicio.toISOString().slice(0, 10) +
       " a " +
@@ -49,7 +49,7 @@ function categoriaFinanceiro(item, catalogo = []) {
 }
 function chaveFechamentoFinanceiro(tipo, dia) {
   const p = limitesPeriodoFinanceiro(dia, tipo);
-  const inicio = new Date(p.inicio - 21600000).toISOString().slice(0, 10);
+  const inicio = new Date(p.inicio - 50400000).toISOString().slice(0, 10);
   return tipo === "dia" ? inicio : tipo + "-" + inicio;
 }
 function resumoEntradasFinanceiro(entradas, catalogo = []) {

@@ -2,8 +2,9 @@
 
 <html lang="pt-BR">
   <head>
-    <script src="js/imagens-webp.js?v=20261031-2"></script>
-    <script src="js/avatares-ui.js?v=20261101-1"></script>
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+    <script src="js/imagens-webp.js?v=20261031-2" defer></script>
+    <script src="js/avatares-ui.js?v=20261101-1" defer></script>
     <meta charset="UTF-8" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13,17 +14,20 @@
     <link rel="icon" type="image/webp" href="images/logo-trailer.webp" />
 
     <!-- Estilos da página: veja GUIA-ESTILOS.md. -->
-    <link rel="stylesheet" href="css/paginas/autoatendimento.css?v=20261111-3" />
+    <link rel="stylesheet" href="css/paginas/autoatendimento.css?v=20261209-9" />
 
-    <script src="js/ui-comum.js?v=20261104-4"></script>
-    <script src="js/ambiente-local-ui.js?v=20261105-3"></script>
+    <script src="js/loja-regras.js?v=20261209-9" defer></script>
+    <script src="js/ui-comum.js?v=20261104-4" defer></script>
+    <script src="js/ambiente-local-ui.js?v=20261209-9" defer></script>
     <link rel="stylesheet" href="css/componentes/ambiente-local.css?v=20261104-1" />
-    <script src="js/personagens-ui.js?v=20261101-1"></script>
+    <script src="js/personagens-ui.js?v=20261101-1" defer></script>
     <link rel="stylesheet" href="css/componentes/rank-mensal.css?v=20261102-7" />
     <link rel="stylesheet" href="css/componentes/beneficios.css?v=20261102-7" />
     <link rel="stylesheet" href="css/componentes/privacidade.css?v=20261109-1" />
     <link rel="stylesheet" href="css/componentes/senha-visivel.css?v=20261105-4" />
     <script src="js/senha-visivel-ui.js?v=20261105-3" defer></script>
+    <link rel="stylesheet" href="css/componentes/pagamentos-online.css?v=20261209-11" />
+    <link rel="stylesheet" href="css/componentes/casinha-qr.css?v=20261209-12" />
   </head>
 
   <body>
@@ -172,23 +176,10 @@
           <span id="total-resumo-auto"> 0,00 </span>
         </h3>
 
-        <button
-          type="button"
-          onclick="
-                fecharResumoPedidoAuto()
-            "
-        >
-          ← Continuar pedindo
-        </button>
-
-        <button
-          type="button"
-          onclick="
-                confirmarEnvioPedidoAuto()
-            "
-        >
-          🚀 Confirmar e enviar
-        </button>
+        <div class="resumo-auto-rodape">
+          <button type="button" onclick="fecharResumoPedidoAuto()">← Continuar pedindo</button>
+          <button type="button" onclick="confirmarEnvioPedidoAuto()">🚀 Confirmar e enviar</button>
+        </div>
       </div>
     </div>
     <!-- =========================================
@@ -265,30 +256,32 @@
 
     <!-- FIREBASE -->
 
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
 
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script
+      src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"
+      defer
+    ></script>
 
     <!-- AUTOATENDIMENTO -->
 
-    <script src="js/auto-sessao-ui.js?v=20261111-1"></script>
-    <script src="js/autoatendimento.js?v=20261111-1"></script>
+    <script src="js/auto-sessao-ui.js?v=20261209-9" defer></script>
+    <script src="js/autoatendimento.js?v=20261210-1" defer></script>
 
-    <script src="js/beneficios-entrega.js?v=20261104-3"></script>
-    <script src="js/rank-mensal.js?v=20261104-3"></script>
-    <script src="js/cupons-rank.js?v=20261101-1"></script>
-    <script src="js/operacao.js?v=20261110-2"></script>
-    <script src="js/app-ui.js?v=20261104-3"></script>
-    <script src="js/raspadinhas-recuperacao.js?v=20261025-2"></script>
-    <script src="js/raspadinhas.js?v=20261111-3"></script>
-    <script src="js/fluxos-interface.js?v=20261109-1"></script>
-    <script src="js/janelas-fluxos.js?v=20261104-3"></script>
-    <script src="js/beneficios-pedido.js?v=20261101-2"></script>
+    <script src="js/beneficios-entrega.js?v=20261104-3" defer></script>
+    <script src="js/rank-mensal.js?v=20261104-3" defer></script>
+    <script src="js/cupons-rank.js?v=20261209-9" defer></script>
+    <script src="js/financeiro-indice.js?v=20261209-9" defer></script>
+    <script src="js/operacao.js?v=20261209-12" defer></script>
+    <script src="js/app-ui.js?v=20261209-9" defer></script>
+    <script src="js/fluxos-interface.js?v=20261209-9" defer></script>
+    <script src="js/janelas-fluxos.js?v=20261104-3" defer></script>
+    <script src="js/beneficios-pedido.js?v=20261101-2" defer></script>
     <link rel="stylesheet" href="css/componentes/acesso-cliente.css?v=20261109-1" />
-    <script src="js/acesso-cliente-ui.js?v=20261109-1"></script>
-    <script src="js/checkout-protegido-ui.js?v=20261104-4"></script>
-    <script src="js/mesa-protegida-ui.js?v=20261111-1"></script>
-    <script src="js/privacidade-ui.js?v=20261104-1"></script>
+    <script src="js/acesso-cliente-ui.js?v=20261210-1" defer></script>
+    <script src="js/checkout-protegido-ui.js?v=20261210-1" defer></script>
+    <script src="js/mesa-protegida-ui.js?v=20261210-1" defer></script>
+    <script src="js/privacidade-ui.js?v=20261104-1" defer></script>
   </body>
 </html>

@@ -128,6 +128,7 @@ async function iniciarPedidosSiteUI() {
   const versao = versaoEscutaPedidosSiteUI;
   if (typeof inicializacaoEquipeProtegidaUI !== "undefined") await inicializacaoEquipeProtegidaUI;
   if (versao !== versaoEscutaPedidosSiteUI) return;
+  if (document.body?.classList.contains("ambiente-local-pagina-ui")) return;
   if (
     typeof equipeProtegidaAtivaUI === "function" &&
     equipeProtegidaAtivaUI() &&
@@ -153,20 +154,32 @@ async function iniciarPedidosSiteUI() {
       (erro) => {
         if (versao !== versaoEscutaPedidosSiteUI) return;
         console.error("Não foi possível acompanhar os pedidos do site:", erro);
+        const semPermissao = /(?:^|\/)(permission-denied|unauthenticated)$/.test(erro?.code || "");
         const status = document.getElementById("pedidos-site-status");
         if (status) {
           status.hidden = false;
           status.replaceChildren();
           const texto = document.createElement("span");
-          texto.textContent = "A conexão com os pedidos foi interrompida. Tentando reconectar… ";
+          texto.textContent = semPermissao
+            ? "Seu acesso não permite consultar os pedidos. Entre novamente com uma conta autorizada."
+            : "A conexão com os pedidos foi interrompida. Tentando reconectar…";
           const repetir = document.createElement("button");
           repetir.type = "button";
-          repetir.textContent = "Tentar novamente";
+          repetir.textContent = semPermissao ? "Entrar novamente" : "Tentar novamente";
           repetir.onclick = () => {
+            if (semPermissao) {
+              window.location.href = "atendente.html";
+              return;
+            }
             tentativaEscutaPedidosSiteUI = 0;
             return iniciarPedidosSiteUI();
           };
           status.append(texto, repetir);
+        }
+        if (semPermissao) {
+          clearTimeout(viradaPedidosSiteUI);
+          clearTimeout(repetirEscutaPedidosSiteUI);
+          return;
         }
         if (tentativaEscutaPedidosSiteUI < 5) {
           const atraso = Math.min(30000, 2000 * 2 ** tentativaEscutaPedidosSiteUI++);
@@ -517,7 +530,13 @@ async function vincularPedidoLocalTransacaoUI(pedidoId, mesaId, comandaId = null
         pedidoOrigemId: pedidoId,
         pedidoOrigemNumero: pedido.numero || null,
       });
-    t.set(comandaRef, patch, { merge: true });
+    t.set(
+      comandaRef,
+      typeof patchIndiceFinanceiroOperacao === "function"
+        ? patchIndiceFinanceiroOperacao(comanda, patch)
+        : patch,
+      { merge: true },
+    );
     t.update(mesaRef, { ocupada: true, ultimaComandaAbertaId: comandaRef.id });
     t.update(pedidoRef, {
       itens: itensPedido,
