@@ -45,6 +45,10 @@ function obterServicoPagamentosOnline() {
           token: process.env.PAGBANK_TOKEN.trim(),
           ambiente: process.env.PAGBANK_AMBIENTE || "sandbox",
           siteUrl: process.env.SITE_PUBLICO_URL,
+          notificacaoSandbox:
+            process.env.VERCEL_ENV === "preview"
+              ? process.env.PAGBANK_NOTIFICACAO_SANDBOX
+              : undefined,
           debito: process.env.PAGBANK_DEBITO_HABILITADO === "true",
         })
       : null,

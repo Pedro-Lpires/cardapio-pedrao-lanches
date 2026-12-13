@@ -4,6 +4,7 @@ function criarPagBank({
   token,
   ambiente = "sandbox",
   siteUrl,
+  notificacaoSandbox,
   fetchHttp = fetch,
   agora = Date.now,
   debito = false,
@@ -12,6 +13,19 @@ function criarPagBank({
     throw Error("Configure o PagBank no servidor.");
   const origem = new URL(siteUrl).origin;
   if (!origem.startsWith("https://")) throw Error("O PagBank precisa da origem HTTPS da loja.");
+  const caminhoNotificacao = "/api/pagbank-notificacao";
+  const notificacao = new URL(
+    ambiente === "sandbox" && notificacaoSandbox ? notificacaoSandbox : origem + caminhoNotificacao,
+  );
+  if (
+    notificacao.protocol !== "https:" ||
+    notificacao.pathname !== caminhoNotificacao ||
+    notificacao.username ||
+    notificacao.password ||
+    notificacao.search ||
+    notificacao.hash
+  )
+    throw Error("Informe um endereço HTTPS exclusivo para a notificação do PagBank.");
   const base =
     ambiente === "sandbox" ? "https://sandbox.api.pagseguro.com" : "https://api.pagseguro.com";
   async function chamar(path, body, chave) {
@@ -84,7 +98,7 @@ function criarPagBank({
           redirect_url: origem + retorno,
           redirect_waiting_time: 5,
           return_url: origem + retorno,
-          payment_notification_urls: [origem + "/api/pagbank-notificacao"],
+          payment_notification_urls: [notificacao.href],
         },
         id,
       );

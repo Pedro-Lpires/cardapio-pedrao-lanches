@@ -341,6 +341,34 @@ async function montar() {
   assert(requisicao.url.startsWith("https://sandbox.api.pagseguro.com/"));
   assert.equal(JSON.parse(requisicao.opts.body).items[0].unit_amount, 1234);
   assert(!JSON.parse(requisicao.opts.body).payment_methods.some((m) => m.type === "BOLETO"));
+  assert.deepEqual(JSON.parse(requisicao.opts.body).payment_notification_urls, [
+    "https://loja.exemplo/api/pagbank-notificacao",
+  ]);
+  const notificacaoSandbox = "https://webhook.exemplo/api/pagbank-notificacao";
+  for (const ambiente of ["sandbox", "producao"]) {
+    await criarPagBank({
+      ambiente,
+      token: "segredo-teste",
+      siteUrl: "https://loja.exemplo/",
+      notificacaoSandbox,
+      fetchHttp: async (url, opts) => {
+        const corpo = JSON.parse(opts.body);
+        assert.deepEqual(corpo.payment_notification_urls, [
+          ambiente === "sandbox"
+            ? notificacaoSandbox
+            : "https://loja.exemplo/api/pagbank-notificacao",
+        ]);
+        assert.equal(corpo.return_url, "https://loja.exemplo/index.html");
+        return {
+          ok: true,
+          json: async () => ({
+            id: "CHEC_123",
+            links: [{ rel: "PAY", href: "https://pagamento.pagbank.com.br/pagamento?code=123" }],
+          }),
+        };
+      },
+    }).criar({ id: "pg_teste", centavos: 1234, retorno: "/index.html" });
+  }
   console.log(
     "PASS: PagBank sandbox, assinatura íntegra, partes sem duplicação, dinheiro/Pix/crédito, saldo e permissões, cozinha só ao quitar, mesa ocupada até liberar e histórico preservado.",
   );
