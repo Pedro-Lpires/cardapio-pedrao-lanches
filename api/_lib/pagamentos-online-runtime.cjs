@@ -49,6 +49,7 @@ function obterServicoPagamentosOnline() {
             process.env.VERCEL_ENV === "preview"
               ? process.env.PAGBANK_NOTIFICACAO_SANDBOX
               : undefined,
+          chaveNotificacaoSandbox: process.env.RECUPERACAO_CHAVE,
           debito: process.env.PAGBANK_DEBITO_HABILITADO === "true",
         })
       : null,

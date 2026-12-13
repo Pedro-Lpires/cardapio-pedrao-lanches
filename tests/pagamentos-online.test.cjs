@@ -5,7 +5,7 @@ const fs = require("node:fs"),
 const { fixture } = require("./pedido-publico.test.cjs");
 const { criarServicoPagamentosOnline } = require("../api/_lib/pagamentos-online.cjs");
 const { criarServicoMesaPublica } = require("../api/_lib/mesa-publica.cjs");
-const { criarPagBank } = require("../api/_lib/pagbank.cjs");
+const { criarPagBank, codigoNotificacaoSandbox } = require("../api/_lib/pagbank.cjs");
 const { modoPagamentoLojaUI } = require("../js/loja-regras.js");
 const recebido = (id, parte, valor, forma = "PIX") => ({
   id,
@@ -384,17 +384,21 @@ async function montar(ambiente = "sandbox") {
     "https://loja.exemplo/api/pagbank-notificacao",
   ]);
   const notificacaoSandbox = "https://webhook.exemplo/api/pagbank-notificacao";
+  const chaveNotificacaoSandbox = Buffer.alloc(32, 23).toString("base64");
   for (const ambiente of ["sandbox", "producao"]) {
     await criarPagBank({
       ambiente,
       token: "segredo-teste",
       siteUrl: "https://loja.exemplo/",
       notificacaoSandbox,
+      chaveNotificacaoSandbox,
       fetchHttp: async (url, opts) => {
         const corpo = JSON.parse(opts.body);
         assert.deepEqual(corpo.payment_notification_urls, [
           ambiente === "sandbox"
-            ? notificacaoSandbox
+            ? notificacaoSandbox +
+              "?n=" +
+              codigoNotificacaoSandbox(chaveNotificacaoSandbox, "pg_teste")
             : "https://loja.exemplo/api/pagbank-notificacao",
         ]);
         assert.equal(corpo.return_url, "https://loja.exemplo/index.html");
@@ -408,6 +412,10 @@ async function montar(ambiente = "sandbox") {
       },
     }).criar({ id: "pg_teste", centavos: 1234, retorno: "/index.html" });
   }
+  assert.notEqual(
+    codigoNotificacaoSandbox(chaveNotificacaoSandbox, "pg_teste"),
+    codigoNotificacaoSandbox(chaveNotificacaoSandbox, "pg_outra_cobranca"),
+  );
   console.log(
     "PASS: PagBank sandbox, assinatura íntegra, partes sem duplicação, dinheiro/Pix/crédito, saldo e permissões, cozinha só ao quitar, mesa ocupada até liberar e histórico preservado.",
   );

@@ -1,10 +1,18 @@
 const crypto = require("node:crypto");
 const { ErroRecuperacao } = require("./recuperacao-acesso.cjs");
+function codigoNotificacaoSandbox(chave, referencia) {
+  return crypto
+    .createHmac("sha256", Buffer.from(chave, "base64"))
+    .update("pagbank-notificacao-sandbox:" + referencia)
+    .digest("base64url")
+    .slice(0, 22);
+}
 function criarPagBank({
   token,
   ambiente = "sandbox",
   siteUrl,
   notificacaoSandbox,
+  chaveNotificacaoSandbox,
   fetchHttp = fetch,
   agora = Date.now,
   debito = false,
@@ -64,6 +72,12 @@ function criarPagBank({
       const tipos = { Pix: "PIX", Crédito: "CREDIT_CARD", Débito: "DEBIT_CARD" };
       if (forma && (!tipos[forma] || (forma === "Débito" && !debito)))
         throw Error("Forma online indisponível.");
+      const aviso = new URL(notificacao);
+      if (ambiente === "sandbox" && notificacaoSandbox && chaveNotificacaoSandbox) {
+        aviso.searchParams.set("n", codigoNotificacaoSandbox(chaveNotificacaoSandbox, id));
+        if (aviso.href.length > 100)
+          throw Error("Endereço do webhook Sandbox excede 100 caracteres.");
+      }
       const r = await chamar(
         "/checkouts",
         {
@@ -98,7 +112,7 @@ function criarPagBank({
           redirect_url: origem + retorno,
           redirect_waiting_time: 5,
           return_url: origem + retorno,
-          payment_notification_urls: [notificacao.href],
+          payment_notification_urls: [aviso.href],
         },
         id,
       );
@@ -160,4 +174,4 @@ function criarPagBank({
     },
   };
 }
-module.exports = { criarPagBank };
+module.exports = { criarPagBank, codigoNotificacaoSandbox };
