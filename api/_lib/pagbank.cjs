@@ -129,11 +129,16 @@ function criarPagBank({
         throw new ErroRecuperacao(400, "Notificação inválida.");
       return chamar("/orders/" + id);
     },
+    async consultarCheckout(id) {
+      if (!/^CHEC_[A-Za-z0-9-]{1,100}$/.test(id || ""))
+        throw new ErroRecuperacao(400, "Cobrança inválida.");
+      return chamar("/checkouts/" + id + "?limit=100");
+    },
     async prepararTroca(id) {
       if (!/^CHEC_[A-Za-z0-9-]+$/.test(id || ""))
         throw new ErroRecuperacao(400, "Cobrança inválida.");
       await chamar("/checkouts/" + id + "/inactivate", {});
-      const c = await chamar("/checkouts/" + id + "?limit=100");
+      const c = await this.consultarCheckout(id);
       // Resposta incompleta ou um pagamento ainda em processamento não libera outra cobrança.
       if (c.status !== "INACTIVE" || !Array.isArray(c.orders) || c.orders.length >= 100)
         throw new ErroRecuperacao(

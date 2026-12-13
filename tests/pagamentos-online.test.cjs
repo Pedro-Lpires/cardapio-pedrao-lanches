@@ -20,15 +20,17 @@ const recebido = (id, parte, valor, forma = "PIX") => ({
     },
   ],
 });
-async function montar() {
+async function montar(ambiente = "sandbox") {
   const f = fixture();
   let ordem,
+    checkout,
     criacoes = 0,
     falharCriacao = false;
   const pagbank = {
-    ambiente: "sandbox",
+    ambiente,
     verificarAssinatura: (r, a) => a === "autentica",
     consultarPedido: async () => ordem,
+    consultarCheckout: async () => checkout,
     criar: async ({ id, centavos }) => {
       criacoes++;
       if (falharCriacao) {
@@ -72,12 +74,49 @@ async function montar() {
     pagamentos: servico,
     criacoes: () => criacoes,
     ordem: (o) => (ordem = o),
+    checkout: (c) => (checkout = c),
     falharCriacao: () => (falharCriacao = true),
     notificar: (id) => servico.notificar({ raw: JSON.stringify({ id }), assinatura: "autentica" }),
   };
 }
 (async () => {
   assert.equal(modoPagamentoLojaUI({}), "normal");
+  const teste = await montar();
+  const visitaTeste = { mesa: 4, segredo: "b".repeat(64), nome: "Checkout Sandbox" };
+  await teste.mesas.iniciar(visitaTeste);
+  const pedidoTeste = await teste.mesas.enviar({
+    ...visitaTeste,
+    itens: [{ produtoId: "bagunca", quantidade: 1, tipoCarne: "artesanal" }],
+    valorTotalEsperado: 25,
+  });
+  const { cobranca: cobrancaTeste } = await teste.pagamentos.criarCobranca({
+    ...visitaTeste,
+    chaveCobranca: "5".repeat(48),
+    valor: 25,
+    forma: "Crédito",
+  });
+  const aviso = { parteId: cobrancaTeste.id, ordemId: "ORDE_sandbox" };
+  const checkout = { id: "CHEC_" + aviso.parteId, reference_id: aviso.parteId };
+  const caminhoPedido = "pedidos/" + pedidoTeste.sessao.pedidoId;
+  const lotesTeste = () => [...teste.registros.keys()].filter((k) => k.startsWith("filaCozinha/"));
+  teste.ordem(recebido(aviso.ordemId, aviso.parteId, 2500, "CREDIT_CARD"));
+  teste.checkout({ ...checkout, orders: [{ id: "ORDE_diferente" }] });
+  await assert.rejects(teste.pagamentos.reconciliarCheckoutSandbox(aviso), /não pertence/);
+  assert.equal(lotesTeste().length, 0);
+  teste.checkout({ ...checkout, orders: [{ id: aviso.ordemId }] });
+  teste.ordem(recebido(aviso.ordemId, aviso.parteId, 1, "CREDIT_CARD"));
+  await assert.rejects(teste.pagamentos.reconciliarCheckoutSandbox(aviso), /valor confirmado/);
+  assert.equal(lotesTeste().length, 0);
+  teste.ordem(recebido(aviso.ordemId, aviso.parteId, 2500, "CREDIT_CARD"));
+  await teste.pagamentos.reconciliarCheckoutSandbox(aviso);
+  await teste.pagamentos.reconciliarCheckoutSandbox(aviso);
+  assert.equal(teste.registros.get(caminhoPedido).recebimentosPedido.length, 1);
+  assert.equal(teste.registros.get(caminhoPedido).pagamentoConfirmado, true);
+  assert.equal(lotesTeste().length, 1);
+  await assert.rejects(
+    (await montar("producao")).pagamentos.reconciliarCheckoutSandbox(aviso),
+    (e) => e.status === 403,
+  );
   const f = await montar();
   const visita = { mesa: 2, segredo: "a".repeat(64), nome: "Ana" };
   await f.mesas.iniciar(visita);

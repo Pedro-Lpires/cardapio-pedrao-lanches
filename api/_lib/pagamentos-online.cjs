@@ -348,6 +348,40 @@ function criarServicoPagamentosOnline({
     pagoEm: agora(),
     confirmadoPor: "Sistema",
   });
+  async function registrarOrdemPagBank(ordem, parteId, parte) {
+    for (const c of ordem.charges || []) {
+      if (c.status !== "PAID") continue;
+      if (
+        !/^CHAR_[A-Za-z0-9-]+$/.test(c.id || "") ||
+        c.amount?.currency !== "BRL" ||
+        c.amount?.value !== parte.valorCentavos ||
+        c.amount?.summary?.paid !== parte.valorCentavos ||
+        Number(c.amount?.summary?.refunded || 0) > 0
+      )
+        erro("O valor confirmado não corresponde à cobrança.");
+      const forma = { PIX: "Pix", CREDIT_CARD: "Crédito", DEBIT_CARD: "Débito" }[
+        c.payment_method?.type
+      ];
+      if (!forma) erro("Forma de pagamento não reconhecida.");
+      if (parte.forma && parte.forma !== forma) erro("A forma paga não corresponde à cobrança.");
+      const pagoEm = Date.parse(c.paid_at);
+      if (!Number.isFinite(pagoEm)) erro("Data do pagamento inválida.");
+      await registrar(
+        parte.pedidoId,
+        {
+          id: c.id,
+          valor: parte.valorCentavos / 100,
+          forma,
+          pagoEm,
+          confirmadoPor: "PagBank",
+          origem: "pagbank",
+          ambiente: pagbank.ambiente,
+        },
+        parteId,
+      );
+    }
+  }
+
   return {
     origem: pedidos.origem,
     async config() {
@@ -667,6 +701,32 @@ function criarServicoPagamentosOnline({
       const criada = await concluirCriacao(parteId, parte);
       return { cobranca: { id: parteId, url: criada.url, valor: valor / 100 } };
     },
+    // O aviso de teste só indica qual checkout consultar. Nenhum pagamento vem do aviso.
+    async reconciliarCheckoutSandbox({ parteId, ordemId }) {
+      if (!pronto() || pagbank.ambiente !== "sandbox")
+        erro("Reconciliação disponível apenas no Sandbox.", 403);
+      if (
+        !/^pg_[a-f0-9]{48}$/.test(parteId || "") ||
+        !/^ORDE_[A-Za-z0-9-]{1,100}$/.test(ordemId || "")
+      )
+        erro("Referência de pagamento inválida.", 400);
+      const parte = (await doc("cobrancasOnline", parteId).get()).data();
+      if (!parte) return { recebido: true };
+      if (!parte.checkoutId) erro("Aguarde o vínculo com o checkout.", 503);
+      const checkout = await pagbank.consultarCheckout(parte.checkoutId);
+      if (
+        checkout.id !== parte.checkoutId ||
+        checkout.reference_id !== parteId ||
+        !Array.isArray(checkout.orders) ||
+        !checkout.orders.some((pedido) => pedido.id === ordemId)
+      )
+        erro("O pedido não pertence ao checkout registrado.", 409);
+      const ordem = await pagbank.consultarPedido(ordemId);
+      if (ordem.id !== ordemId || ordem.reference_id !== parteId)
+        erro("Referência de pagamento inválida.", 400);
+      await registrarOrdemPagBank(ordem, parteId, parte);
+      return { recebido: true };
+    },
     async notificar({ raw, assinatura }) {
       if (!pronto() || !pagbank.verificarAssinatura(raw, assinatura))
         erro("Notificação não autenticada.", 401);
@@ -679,37 +739,7 @@ function criarServicoPagamentosOnline({
         parteDoc = await doc("cobrancasOnline", parteId).get();
       if (!parteDoc.exists) erro("Cobrança não encontrada.", 404);
       const parte = parteDoc.data();
-      for (const c of ordem.charges || []) {
-        if (c.status !== "PAID") continue;
-        if (
-          !/^CHAR_[A-Za-z0-9-]+$/.test(c.id || "") ||
-          c.amount?.currency !== "BRL" ||
-          c.amount?.value !== parte.valorCentavos ||
-          c.amount?.summary?.paid !== parte.valorCentavos ||
-          Number(c.amount?.summary?.refunded || 0) > 0
-        )
-          erro("O valor confirmado não corresponde à cobrança.");
-        const forma = { PIX: "Pix", CREDIT_CARD: "Crédito", DEBIT_CARD: "Débito" }[
-          c.payment_method?.type
-        ];
-        if (!forma) erro("Forma de pagamento não reconhecida.");
-        if (parte.forma && parte.forma !== forma) erro("A forma paga não corresponde à cobrança.");
-        const pagoEm = Date.parse(c.paid_at);
-        if (!Number.isFinite(pagoEm)) erro("Data do pagamento inválida.");
-        await registrar(
-          parte.pedidoId,
-          {
-            id: c.id,
-            valor: parte.valorCentavos / 100,
-            forma,
-            pagoEm,
-            confirmadoPor: "PagBank",
-            origem: "pagbank",
-            ambiente: pagbank.ambiente,
-          },
-          parteId,
-        );
-      }
+      await registrarOrdemPagBank(ordem, parteId, parte);
       return { recebido: true };
     },
   };
