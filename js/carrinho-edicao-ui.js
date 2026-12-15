@@ -14,7 +14,7 @@ function atualizarModoEdicaoCarrinhoUI() {
 }
 function editarItemCarrinhoUI(indice) {
   const original = carrinho[indice];
-  if (!original || !modoEdicaoCarrinhoUI) return;
+  if (!original || !modoEdicaoCarrinhoUI || original.semPersonalizacao) return;
   const produto =
     catalogoCarrinhoUI.get(original.produtoId) ||
     window.catalogoProdutosDeliveryUI?.get(original.produtoId) ||

@@ -9,7 +9,7 @@
 @import url("../navegacao.css?v=20261102-4");
 @import url("../componentes.css?v=20261209-9");
 
-@import url("../componentes/loja-controle.css?v=20261209-9");
+@import url("../componentes/loja-controle.css?v=20261213-2");
 
 .financeiro-voltar {
   display: inline-block;
@@ -24,6 +24,87 @@
 }
 .financeiro-agenda > button {
   margin-top: 8px;
+}
+.mapa-calor-financeiro {
+  display: grid;
+  gap: 12px;
+}
+.mapa-calor-financeiro p,
+.mapa-calor-financeiro ul {
+  margin: 0;
+}
+.mapa-calor-financeiro [data-resumo] {
+  padding: 12px;
+  background: #242424;
+  border: 1px solid #555;
+  border-radius: 10px;
+}
+.mapa-calor-financeiro ul {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0 0;
+  list-style: none;
+}
+.mapa-calor-financeiro li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+.mapa-calor-financeiro [data-seletor] {
+  display: grid;
+  gap: 6px;
+}
+.mapa-calor-financeiro select,
+.mapa-calor-financeiro [data-opcao-ruas],
+.producao-janela:has(.mapa-calor-financeiro, .controle-loja-ui)
+  .suporte-admin-cabecalho
+  .suporte-voltar {
+  min-height: 44px;
+}
+.mapa-calor-financeiro select {
+  padding-inline: 10px;
+  font-size: 16px;
+  color: #fff;
+  background: #222;
+  border: 1px solid #666;
+  border-radius: 8px;
+  color-scheme: dark;
+}
+.mapa-calor-financeiro [data-opcao-ruas] {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.mapa-calor-financeiro [data-ruas] {
+  accent-color: #ed0017;
+}
+.mapa-calor-imagem {
+  position: relative;
+  overflow: hidden;
+  background: #181818;
+  width: min(100%, 420px);
+  margin-inline: auto;
+  border: 1px solid #555;
+  border-radius: 10px;
+}
+.mapa-calor-imagem canvas {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: auto;
+}
+.mapa-calor-imagem [data-base] {
+  position: absolute;
+  inset: 0;
+}
+.mapa-calor-imagem [data-base] img {
+  position: absolute;
+  max-width: none;
+}
+.mapa-calor-financeiro [hidden] {
+  display: none;
 }
 .historico-financeiro-ui {
   display: grid;

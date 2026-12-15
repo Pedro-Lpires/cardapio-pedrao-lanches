@@ -1,6 +1,10 @@
 const crypto = require("node:crypto");
 const { diasIndiceFinanceiroUI } = require("../../js/financeiro-indice.js");
-const { estadoCanalLojaUI, modoPagamentoLojaUI } = require("../../js/loja-regras.js");
+const {
+  estadoCanalLojaUI,
+  modoPagamentoLojaUI,
+  precosNoiteLojaUI,
+} = require("../../js/loja-regras.js");
 const { ErroRecuperacao } = require("./recuperacao-acesso.cjs");
 const { diaPedido } = require("./pedido-publico.cjs");
 const { recebimentosRevisados } = require("./pedido-revisao.cjs");
@@ -132,9 +136,12 @@ function criarServicoMesaPublica({
       db.collection("config").doc("loja").get(),
     ]);
     const doc = documento || (await ref.get());
-    const modo = modoPagamentoLojaUI(loja.exists ? loja.data() : {}, "mesa");
+    const config = loja.data() || {};
+    const modo = modoPagamentoLojaUI(config, "mesa");
+    const precos = precosNoiteLojaUI(config, agora()).produtos;
     return {
       mesa: { id: ref.id, numero: d.mesa, ocupada: doc.exists && doc.data().ocupada === true },
+      ...(precos ? { precosProdutos: precos } : {}),
       ...(modo !== "normal" ? { modoPagamento: modo } : {}),
       ...(anteciparMesa(modo) ? { pagamentoAntecipado: true } : {}),
     };
@@ -280,6 +287,7 @@ function criarServicoMesaPublica({
       if (!revisar && (chaves.includes(chave) || (v.sessao.pedidoEnviado && !chave))) return v;
       if (v.sessao.clienteAuthUid && v.sessao.clienteAuthUid !== cliente?.authUid)
         throw new ErroRecuperacao(401, "Entre novamente na sua conta antes de enviar o pedido.");
+      const loja = await t.get(db.collection("config").doc("loja"));
       if (revisar) {
         const pr = db.collection("pedidos").doc(v.sessao.pedidoId || "invalido"),
           ps = await t.get(pr),
@@ -300,7 +308,7 @@ function criarServicoMesaPublica({
             409,
             "Encerre a cobrança anterior antes de atualizar os itens.",
           );
-        const itens = await preparar(t),
+        const itens = await preparar(t, loja.data() || {}, p.dataMs || agora()),
           valorTotal = itens.reduce((s, i) => s + Math.round(i.subtotal * 100), 0) / 100;
         const recebido =
           (p.recebimentosPedido || []).reduce((s, r) => s + Math.round(r.valor * 100), 0) / 100;
@@ -339,7 +347,6 @@ function criarServicoMesaPublica({
         });
         return { ...v, comanda: { ...v.comanda, ...patch } };
       }
-      const loja = await t.get(db.collection("config").doc("loja"));
       const modo = v.sessao.pedidoEnviado
         ? v.sessao.modoPagamento || "normal"
         : modoPagamentoLojaUI(loja.exists ? loja.data() : {}, "mesa");
@@ -362,7 +369,7 @@ function criarServicoMesaPublica({
       const quitado = atual?.pagamentoConfirmado === true;
       if (atual && !quitado && atual.pagamentoAntecipado)
         throw new ErroRecuperacao(409, "Conclua o pagamento atual antes de enviar outro pedido.");
-      const itens = await preparar(t);
+      const itens = await preparar(t, loja.data() || {});
       const valorTotal = itens.reduce((s, i) => s + centavos(i.subtotal), 0) / 100;
       if (
         !Number.isFinite(d.valorTotalEsperado) ||

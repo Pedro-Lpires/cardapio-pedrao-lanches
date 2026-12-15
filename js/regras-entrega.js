@@ -9,14 +9,15 @@ function horarioNoturnoEntregaUI(em = Date.now()) {
   );
   return hora >= 23 || hora < 6;
 }
-function taxaEntregaRegraUI(km, em = Date.now()) {
+function taxaEntregaRegraUI(km, em = Date.now(), ajuste = null) {
   if (!Number.isFinite(km) || km < 0) throw Error("Confira a distância da entrega.");
+  const aumento = Number.isSafeInteger(ajuste?.centavos) ? ajuste.centavos / 100 : 0;
   if (horarioNoturnoEntregaUI(em)) {
     if (km > 4)
       throw Error(
         "Devido ao horário, não conseguiremos entregar na sua localidade. Você pode pedir para retirar ou comer no local.",
       );
-    return km <= 2 ? 10 : km <= 3 ? 12 : 15;
+    return Math.max(0, Math.round(((km <= 2 ? 10 : km <= 3 ? 12 : 15) + aumento) * 100) / 100);
   }
   const limites = [
     [2, 6],
@@ -29,7 +30,11 @@ function taxaEntregaRegraUI(km, em = Date.now()) {
     [9, 15],
     [10, 16],
   ];
-  let taxa = limites.find(([limite]) => km <= limite)?.[1] ?? km * 2;
+  const faixa = limites.find(([limite]) => km <= limite);
+  const valorDaFaixa = ajuste?.faixas?.[faixa?.[0]];
+  let taxa = Number.isSafeInteger(valorDaFaixa)
+    ? valorDaFaixa / 100
+    : (faixa?.[1] ?? km * 2) + aumento;
   const partes = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Cuiaba",
     weekday: "short",
@@ -53,10 +58,11 @@ function taxaEntregaRegraUI(km, em = Date.now()) {
   ];
   if (
     ["Sat", "Sun"].includes(parte("weekday")) ||
-    feriados.includes(parte("day") + "/" + parte("month"))
+    feriados.includes(parte("day") + "/" + parte("month")) ||
+    ajuste?.feriado === true
   )
     taxa++;
-  return Math.round((taxa + Number.EPSILON) * 100) / 100;
+  return Math.max(0, Math.round((taxa + Number.EPSILON) * 100) / 100);
 }
 function validarMinimoEntregaUI(km, valorProdutos) {
   if (km > 11 && Math.round(Number(valorProdutos || 0) * 100) < 5000)

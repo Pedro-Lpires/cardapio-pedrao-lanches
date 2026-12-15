@@ -5,6 +5,7 @@ let pararLojaPublicaUI = null;
 let configLojaPublicaUI = {};
 function conferirHorarioLojaPublicaUI() {
   atualizarTiposPedidoLojaUI();
+  if (typeof atualizarPrecosCardapioLojaUI === "function") atualizarPrecosCardapioLojaUI();
   if (typeof atualizarPagamentoSiteUI === "function") atualizarPagamentoSiteUI(configLojaPublicaUI);
   atualizarEstadoLojaPublicaUI(
     estadoCanalLojaUI(configLojaPublicaUI, "site").aberta ? "aberta" : "fechada",
@@ -123,6 +124,8 @@ function acompanharLojaPublicaUI() {
       (doc) => {
         configLojaPublicaUI = doc.exists ? doc.data() : {};
         conferirHorarioLojaPublicaUI();
+        if (typeof atualizarDestaquesLojaUI === "function")
+          atualizarDestaquesLojaUI(configLojaPublicaUI);
       },
       () => atualizarEstadoLojaPublicaUI("indisponivel"),
     );

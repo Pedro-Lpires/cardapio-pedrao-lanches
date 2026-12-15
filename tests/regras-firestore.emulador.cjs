@@ -29,6 +29,7 @@ const {
 } = deps("firebase/firestore");
 setLogLevel("silent"); // Recusas são esperadas e verificadas por assertFails.
 const projeto = "demo-pedrao-seguranca";
+const fotoBanner = "bannersLoja/507fe196-0120-4228-b913-7166ccca89c1";
 const clienteA = "65999999999",
   clienteB = "65988888888";
 let ambiente,
@@ -67,6 +68,8 @@ const contexto = (uid, claims) => ambiente.authenticatedContext(uid, claims).fir
       "produtos/lanche": { nome: "Baguncinha", preco: 25, ativo: true },
       "adicionais/bacon": { nome: "Bacon", preco: 6, ativo: true },
       "config/loja": { aberta: true },
+      "config/destaques": { mostrar: true, titulo: "Destaques" },
+      [fotoBanner]: { imagem: "data:image/webp;base64,AAAA" },
       "config/beneficios": { creditoEntrega: { ativo: false } },
       "config/admin": { senhaMestre: "somente-fixture", senhaFinanceiro: "somente-fixture" },
       "config/producaoTela": { limpaAntes: 1000, limpoPor: "Teste" },
@@ -217,6 +220,12 @@ const contexto = (uid, claims) => ambiente.authenticatedContext(uid, claims).fir
   await permitir(getDoc(doc(anonimo, "produtos/lanche")));
   await permitir(getDocs(collection(anonimo, "produtos")));
   await permitir(getDoc(doc(anonimo, "config/loja")));
+  await permitir(getDoc(doc(anonimo, "config/destaques")));
+  await permitir(getDoc(doc(anonimo, fotoBanner)));
+  await negar(getDocs(collection(anonimo, "bannersLoja")));
+  await negar(setDoc(doc(anonimo, fotoBanner), { imagem: "alterada" }));
+  await negar(updateDoc(doc(atendente, "config/destaques"), { mostrar: false }));
+  await permitir(updateDoc(doc(dono, "config/destaques"), { mostrar: false }));
   await permitir(getDoc(doc(anonimo, "adicionais/bacon")));
   for (const db of [anonimo, semCargo, falso]) {
     await negar(getDoc(doc(db, "clientes/" + clienteA)));

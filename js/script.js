@@ -429,6 +429,33 @@ function adicionarDiretoCarrinho(nome, preco, categoria = "Lanches") {
   atualizarCarrinho();
 }
 
+function adicionarBannerProntoLojaUI(produto, categoria, bannerId) {
+  const igual = carrinho.find((item) => item.bannerId === bannerId);
+  if (igual) {
+    aumentarItem(carrinho.indexOf(igual));
+    return;
+  }
+  const tipos = tiposCarneProdutoOperacao(produto);
+  const carne = tipos[0];
+  const preco = carne?.preco || produto.preco;
+  carrinho.push({
+    produtoId: produto.id,
+    bannerId,
+    semPersonalizacao: true,
+    nome: produto.nome + (tipos.length > 1 ? " (" + carne.nome + ")" : ""),
+    tipoCarne: carne?.valor || "",
+    categoria,
+    qtd: 1,
+    preco,
+    precoBase: preco,
+    descricao: produto.descricao || produto.desc || "",
+    adicionais: [],
+    comboComponentes: produto.comboComponentes || [],
+    comboQtdLanches: produto.comboQtdLanches || 1,
+  });
+  atualizarCarrinho();
+}
+
 function fecharModalProduto() {
   const modal = document.getElementById("modal-produto");
   if (modal) {
@@ -529,7 +556,7 @@ function renderizarCarrinho() {
             </div>
 
             <div class="acoes-item">
-                ${typeof modoEdicaoCarrinhoUI !== "undefined" && modoEdicaoCarrinhoUI ? `<button type="button" aria-label="Editar ${escaparOperacao(item.nome)}" onclick="editarItemCarrinhoUI(${index})">✎</button>` : `<button onclick="diminuirItem(${index})">➖</button><button onclick="aumentarItem(${index})">➕</button>`}
+                ${typeof modoEdicaoCarrinhoUI !== "undefined" && modoEdicaoCarrinhoUI && !item.semPersonalizacao ? `<button type="button" aria-label="Editar ${escaparOperacao(item.nome)}" onclick="editarItemCarrinhoUI(${index})">✎</button>` : `<button onclick="diminuirItem(${index})">➖</button><button onclick="aumentarItem(${index})">➕</button>`}
             </div>
         `;
 
@@ -648,7 +675,11 @@ function irParaFinalizar() {
 }
 
 function calcularTaxaEntregaSiteUI(km, agora = new Date()) {
-  return taxaEntregaRegraUI(km, agora);
+  const ajuste =
+    typeof precosNoiteLojaUI === "function" && typeof configLojaPublicaUI !== "undefined"
+      ? precosNoiteLojaUI(configLojaPublicaUI, Number(agora)).entrega
+      : undefined;
+  return taxaEntregaRegraUI(km, agora, ajuste);
 }
 
 let localizandoEntregaSiteUI = false;
@@ -907,7 +938,7 @@ function exibirRevisao(
       categoriaItem.includes("combo") ||
       categoriaItem.includes("batata");
 
-    if (podeTerMolho && tipo !== "Local") {
+    if (podeTerMolho && tipo !== "Local" && !item.semPersonalizacao) {
       texto += `
         <br>
         <button type="button" class="botao-molhos-item"
@@ -1419,17 +1450,29 @@ async function salvarPedidoFirebase(pedido) {
 
 async function carregarProdutosFirebase() {
   const snap = await lerComPrazoUI(db.collection("produtos").where("ativo", "==", true).get());
+  catalogoBaseLojaUI = snap.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
+  atualizarPrecosCardapioLojaUI();
+}
+
+let catalogoBaseLojaUI;
+let marcaPrecosCardapioLojaUI;
+function atualizarPrecosCardapioLojaUI() {
+  if (!catalogoBaseLojaUI) return;
+  const precos =
+    typeof precosNoiteLojaUI === "function" && typeof configLojaPublicaUI !== "undefined"
+      ? precosNoiteLojaUI(configLojaPublicaUI).produtos
+      : undefined;
+  const marca = JSON.stringify(precos || null);
+  if (marca === marcaPrecosCardapioLojaUI) return;
+  marcaPrecosCardapioLojaUI = marca;
 
   let lanches = [];
   let combos = [];
   let bebidas = [];
   let batatas = [];
 
-  snap.forEach((doc) => {
-    const p = {
-      id: doc.id,
-      ...doc.data(),
-    };
+  catalogoBaseLojaUI.forEach((produto) => {
+    const p = precos ? precificarProdutoLojaUI(produto, precos) : produto;
 
     if (p.somenteAtendente) return;
     if (p.categoria === "lanches") {
@@ -4331,6 +4374,7 @@ function abrirMolhosItem(index) {
   indiceMolhoAtual = index;
 
   const item = carrinho[index];
+  if (!item || item.semPersonalizacao) return;
   if (!item) return;
   molhosPagosTemp = {
     Maionese: 0,

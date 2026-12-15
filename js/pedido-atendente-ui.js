@@ -83,10 +83,14 @@ async function abrirCatalogoPedidoAtendenteUI(contexto) {
   conteudo.dataset.carregado = "sim";
   let categoria = "lanches";
   try {
-    const snap = await lerComPrazoUI(db.collection("produtos").get());
+    const [snap, precos] = await Promise.all([
+      lerComPrazoUI(db.collection("produtos").get()),
+      typeof precosAtendenteUI === "function" ? precosAtendenteUI() : null,
+    ]);
     if (!conteudo.isConnected) return;
     const produtos = snap.docs
       .map((d) => ({ ...d.data(), id: d.id }))
+      .map((p) => (precos ? precificarProdutoLojaUI(p, precos) : p))
       .filter(
         (p) => (p.somenteAtendente ? p.disponivelAtendimento : p.ativo !== false) && !p.esgotado,
       );

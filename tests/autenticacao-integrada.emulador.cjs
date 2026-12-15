@@ -48,6 +48,10 @@ const { criarDbOperacaoRest } = require("../api/_lib/operacao-firestore-rest.cjs
 const { criarServicoPedidoPublico } = require("../api/_lib/pedido-publico.cjs");
 const { criarLimitadorPedido } = require("../api/_lib/pedido-publico-runtime.cjs");
 const { criarServicoMesaPublica } = require("../api/_lib/mesa-publica.cjs");
+const {
+  montarPedidosHistoricoFinanceiroUI,
+  calcularCalorEntregasUI,
+} = require("../js/financeiro-pedidos-ui.js");
 const projeto = "demo-pedrao-seguranca",
   telefone = "65977777777",
   outro = "65966666666",
@@ -246,6 +250,96 @@ function clienteApp(nome) {
   });
   assert.equal(cotacao.pedido.valorTotal, 16);
   assert.equal(cotacao.pedido.itens[0].adicionais[0].preco, 6);
+  const dataEspecial = "2040-12-25";
+  const banner = {
+    id: "lanche-pronto-integracao",
+    tipo: "item",
+    produtoId: "lanche-integracao",
+    personalizar: false,
+  };
+  await dbPedidos.runTransaction(async (t) => {
+    t.update(dbPedidos.collection("config").doc("loja"), {
+      excecoes: {
+        [dataEspecial]: {
+          ativo: true,
+          abre: "18:00",
+          fecha: "04:00",
+          feriado: true,
+          precos: { produtos: { categoria: "lanches", centavos: 500 } },
+        },
+      },
+      feriados: { precos: { produtos: { centavos: 200 }, entrega: { centavos: 200 } } },
+    });
+    t.set(dbPedidos.collection("config").doc("destaques"), { mostrar: true, itens: [banner] });
+  });
+  let agoraPromocao = Date.parse("2040-12-26T03:59:00-04:00");
+  const pedidosPromo = criarServicoPedidoPublico({
+    db: dbPedidos,
+    auth,
+    siteUrl: "https://pedrao.exemplo/",
+    agora: () => agoraPromocao,
+  });
+  const compraPromo = {
+    tipo: "Entrega",
+    nome: "Visita Promo",
+    telefone: "65991551234",
+    pagamento: "Pix",
+    endereco: "Rua Fictícia",
+    localizacao: "https://www.google.com/maps?q=-15.56,-56.056",
+    areaUrbanaConfirmada: true,
+    itens: [{ produtoId: banner.produtoId, bannerId: banner.id, quantidade: 2 }],
+  };
+  const cotacaoPromo = (await pedidosPromo.conferir({ pedido: compraPromo })).pedido;
+  assert.equal(cotacaoPromo.itens[0].preco, 30);
+  assert.equal(cotacaoPromo.itens[0].semPersonalizacao, true);
+  assert.equal(cotacaoPromo.taxaEntrega, 12);
+  assert.equal(cotacaoPromo.valorTotal, 72);
+  const salvoPromo = await pedidosPromo.salvar({
+    pedido: { ...compraPromo, taxaEntrega: 12, valorTotal: 72 },
+    chave: "promocao-integracao-" + crypto.randomBytes(24).toString("hex"),
+  });
+  const entregaPromo = await dbPedidos.collection("pedidos").doc(salvoPromo.pedido.id).get();
+  const historicoPromo = montarPedidosHistoricoFinanceiroUI(
+    [{ ...entregaPromo.data(), id: entregaPromo.id }],
+    [],
+    { inicio: agoraPromocao - 1000, fim: agoraPromocao + 1000 },
+  );
+  assert.deepEqual(calcularCalorEntregasUI(historicoPromo.registros).faixas, [1, 0, 0]);
+  const mesasPromo = criarServicoMesaPublica({
+    db: dbPedidos,
+    auth,
+    pedidos: pedidosPromo,
+    agora: () => agoraPromocao,
+    consumirTentativa: criarLimitadorPedido(dbPedidos, { colecao: "authTentativasMesa" }),
+  });
+  const dadosMesaPromo = {
+    mesa: 18,
+    segredo: crypto.randomBytes(32).toString("hex"),
+    nome: "Mesa Promo",
+  };
+  await mesasPromo.iniciar(dadosMesaPromo);
+  const envioPromo = await mesasPromo.enviar({
+    ...dadosMesaPromo,
+    itens: [{ produtoId: "lanche-integracao", quantidade: 1 }],
+    valorTotalEsperado: 30,
+  });
+  const comandaPromo = await dbPedidos
+    .collection("comandas")
+    .doc(envioPromo.sessao.comandaId)
+    .get();
+  assert.equal(comandaPromo.data().valorTotal, 30);
+  await assert.rejects(
+    pedidosPromo.conferir({
+      pedido: { ...compraPromo, itens: [{ ...compraPromo.itens[0], observacao: "Sem pão" }] },
+    }),
+    /vem pronto/,
+  );
+  agoraPromocao = Date.parse("2040-12-26T04:00:00-04:00");
+  const depoisDoTurno = (await pedidosPromo.conferir({ pedido: compraPromo })).pedido;
+  assert.equal(depoisDoTurno.valorTotal, 60);
+  console.log(
+    "PASS: Firebase emulado aplica preço e frete na madrugada no site e QR, valida item pronto e alimenta o mapa com GPS do pedido salvo.",
+  );
   const dadosCompra = {
     ...compra,
     descontoCupom: cotacao.pedido.descontoCupom,

@@ -85,6 +85,7 @@ service cloud.firestore {
     match /adicionais/{id} { allow read: if true; }
     match /config/{id} {
       allow read: if id in ['loja', 'beneficios'] || (id == 'producaoTela' && (chapa() || atendimento()));
+      allow get: if id == 'destaques';
       allow read, create, update: if atendimento() && id.matches('^contador(Pedidos|Entregas)(_.+)?$');
       allow update: if id == 'producaoTela' && chapa()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['limpaAntes', 'limpoPor'])
@@ -94,6 +95,9 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['limpaAntes', 'limpoPor'])
         && request.resource.data.limpaAntes is int && request.resource.data.limpaAntes >= 0
         && texto(request.resource.data.limpoPor, 100);
+    }
+    match /bannersLoja/{id} {
+      allow get: if id.matches('^[a-f0-9-]{36}$');
     }
     match /atendentes/{id} {
       allow get: if autenticado() && request.auth.token.get('funcionarioId', '') == id

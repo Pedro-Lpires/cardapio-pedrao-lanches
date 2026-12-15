@@ -39,7 +39,12 @@ function tiposProduto(p) {
     .filter(([tipo, campo]) => Number(p[campo]) > 0 && (!p.opcoes || p.opcoes[tipo] === true))
     .sort((a, b) => Number(b[0] === principal) - Number(a[0] === principal));
 }
-function reconstruirItensPedido(entradas, produtos, adicionais, { local = false } = {}) {
+function reconstruirItensPedido(
+  entradas,
+  produtos,
+  adicionais,
+  { local = false, banners = [] } = {},
+) {
   if (!Array.isArray(entradas) || !entradas.length || entradas.length > 50)
     throw new ErroRecuperacao(400, "Seu pedido deve ter de 1 a 50 itens.");
   const extras = new Map(adicionais.map((a) => [String(a.id), a]));
@@ -82,7 +87,32 @@ function reconstruirItensPedido(entradas, produtos, adicionais, { local = false 
     if (unidades > 100)
       throw new ErroRecuperacao(400, "O pedido ultrapassou o limite de unidades. Fale com a loja.");
     const tipos = tiposProduto(p);
+    let semPersonalizacao = false;
+    if (entrada.bannerId != null) {
+      const banner = banners.find((b) => b.id === entrada.bannerId);
+      if (
+        !banner ||
+        banner.tipo !== "item" ||
+        banner.produtoId !== p.id ||
+        banner.personalizar !== false
+      )
+        throw new ErroRecuperacao(
+          409,
+          "O destaque mudou. Remova o item do carrinho e escolha novamente.",
+        );
+      semPersonalizacao = true;
+    }
     const pedidoTipo = normalizar(entrada.tipoCarne || entrada.tipo).replace("file mignon", "file");
+    if (
+      semPersonalizacao &&
+      ((pedidoTipo && pedidoTipo !== tipos[0]?.[0]) ||
+        entrada.adicionais?.length ||
+        entrada.lanchesCombo?.length ||
+        texto(entrada.observacao ?? entrada.obs) ||
+        entrada.molhosGratis?.length ||
+        entrada.molhosPagos?.length)
+    )
+      throw new ErroRecuperacao(400, "Este destaque vem pronto. Você pode alterar a quantidade.");
     const escolhido = pedidoTipo ? tipos.find(([tipo]) => tipo === pedidoTipo) : tipos[0];
     if (pedidoTipo && tipos.length && !escolhido)
       throw new ErroRecuperacao(409, "A carne escolhida não está disponível para este item.");
@@ -174,6 +204,7 @@ function reconstruirItensPedido(entradas, produtos, adicionais, { local = false 
     }
     return {
       produtoId: p.id,
+      ...(semPersonalizacao ? { bannerId: entrada.bannerId, semPersonalizacao: true } : {}),
       nome: p.nome + (escolhido && tipos.length > 1 ? " (" + escolhido[2] + ")" : ""),
       categoria: p.categoria,
       tipo: escolhido?.[0] || "",

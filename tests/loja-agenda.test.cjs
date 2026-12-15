@@ -2,6 +2,54 @@ const fs = require("node:fs"),
   vm = require("node:vm"),
   assert = require("node:assert/strict");
 const clone = (v) => JSON.parse(JSON.stringify(v));
+const { taxaEntregaRegraUI } = require("../js/regras-entrega.js");
+const {
+  estadoCanalLojaUI,
+  noiteLojaUI,
+  precosNoiteLojaUI,
+  precificarProdutoLojaUI,
+} = require("../js/loja-regras.js");
+const turnoEspecial = {
+  canais: { site: null },
+  excecoes: {
+    "2026-12-25": {
+      feriado: true,
+      herdarHorario: true,
+      precos: {
+        produtos: {
+          centavos: 500,
+          categoria: "lanches",
+          itens: [{ id: "especial", centavos: 900 }],
+        },
+      },
+    },
+  },
+  feriados: {
+    horario: { ativo: true, abre: "18:00", fecha: "04:00" },
+    precos: { produtos: { centavos: 100 }, entrega: { centavos: 200, faixas: { 2: 1000 } } },
+  },
+};
+const noiteNatal = Date.parse("2026-12-25T20:00:00-04:00");
+const madrugadaNatal = Date.parse("2026-12-26T03:59:00-04:00");
+const fimNatal = Date.parse("2026-12-26T04:00:00-04:00");
+assert.equal(noiteLojaUI(turnoEspecial, madrugadaNatal).dia, "2026-12-25");
+assert.equal(estadoCanalLojaUI(turnoEspecial, "site", fimNatal).aberta, false);
+const pNatal = precosNoiteLojaUI(turnoEspecial, madrugadaNatal);
+const produtoNatal = { id: "lanche", categoria: "lanches", preco: 25, precoIndustrial: 18 };
+assert.deepEqual(precificarProdutoLojaUI(produtoNatal, pNatal.produtos), {
+  ...produtoNatal,
+  preco: 30,
+  precoIndustrial: 23,
+});
+assert.equal(
+  precificarProdutoLojaUI({ ...produtoNatal, id: "especial" }, pNatal.produtos).preco,
+  34,
+);
+assert.deepEqual(precosNoiteLojaUI(turnoEspecial, fimNatal), {});
+assert.equal(taxaEntregaRegraUI(2, noiteNatal, pNatal.entrega), 11);
+assert.equal(taxaEntregaRegraUI(3, noiteNatal, pNatal.entrega), 10);
+assert.equal(taxaEntregaRegraUI(2, madrugadaNatal, pNatal.entrega), 12);
+assert.throws(() => taxaEntregaRegraUI(4.01, madrugadaNatal, pNatal.entrega), /horário/);
 class Elemento {
   constructor() {
     this.children = [];

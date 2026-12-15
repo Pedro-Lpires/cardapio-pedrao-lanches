@@ -2573,7 +2573,10 @@ async function adicionarProdutoConfiguradoPedido(produtoId, contexto) {
     return;
   }
 
-  const produto = docProduto.data();
+  const produto =
+    typeof produtoAtendenteComPrecoUI === "function"
+      ? await produtoAtendenteComPrecoUI(docProduto)
+      : docProduto.data();
 
   // =========================
   // QUANTIDADE
@@ -4474,11 +4477,12 @@ async function pesquisarProdutoAtendente(comandaId) {
   const resultado = document.getElementById("resultado-busca-produtos");
 
   const snap = await db.collection("produtos").get();
+  const precos = typeof precosAtendenteUI === "function" ? await precosAtendenteUI() : null;
 
   let produtosEncontrados = [];
 
   snap.forEach((doc) => {
-    const p = doc.data();
+    const p = precos ? precificarProdutoLojaUI({ ...doc.data(), id: doc.id }, precos) : doc.data();
     if ((p.somenteAtendente ? !p.disponivelAtendimento : p.ativo === false) || p.esgotado) return;
 
     const nomeProduto = normalizarBuscaUI(p.nome);
@@ -4538,7 +4542,10 @@ async function confirmarProdutoComanda(comandaId, produtoId) {
 
   const docProduto = await db.collection("produtos").doc(produtoId).get();
 
-  const produto = docProduto.data();
+  const produto =
+    typeof produtoAtendenteComPrecoUI === "function"
+      ? await produtoAtendenteComPrecoUI(docProduto)
+      : docProduto.data();
 
   const docComanda = await db.collection("comandas").doc(comandaId).get();
 

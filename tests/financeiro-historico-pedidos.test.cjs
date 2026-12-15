@@ -1,5 +1,8 @@
 const assert = require("node:assert/strict");
-const { montarPedidosHistoricoFinanceiroUI } = require("../js/financeiro-pedidos-ui.js");
+const {
+  montarPedidosHistoricoFinanceiroUI,
+  calcularCalorEntregasUI,
+} = require("../js/financeiro-pedidos-ui.js");
 const { limitesPeriodoFinanceiro } = require("../js/financeiro-calculos.js");
 const periodo = limitesPeriodoFinanceiro("2026-11-20");
 const em = Date.parse("2026-11-20T20:00:00-04:00");
@@ -37,6 +40,27 @@ assert.equal(historico.registros.find((r) => r.id === "auto").canalHistorico, "A
 assert.equal(historico.registros.find((r) => r.id === "manual").canalHistorico, "Atendimento");
 assert.equal(historico.registros.find((r) => r.id === "retirada").atendenteNome, "Marco");
 assert.ok(historico.registros.find((r) => r.id === "cancelado").cancelado);
+const entrega = {
+  tipo: "Entrega",
+  canalHistorico: "Site delivery",
+  localizacao: "https://loja.exemplo/localizacao.html?p=-15.553,-56.056",
+  distanciaKm: 2.5,
+};
+const mapa = calcularCalorEntregasUI([
+  entrega,
+  { ...entrega, distanciaKm: 4 },
+  { ...entrega, cancelado: true },
+  { ...entrega, pagamentoAntecipado: true },
+  { ...entrega, tipo: "Retirada" },
+  { ...entrega, canalHistorico: "Atendimento" },
+  { ...entrega, localizacao: "" },
+]);
+assert.deepEqual(mapa, {
+  celulas: [{ x: 0, y: 0, total: 2 }],
+  faixas: [1, 1, 0],
+  total: 2,
+  semGps: 1,
+});
 assert.ok(
   montarPedidosHistoricoFinanceiroUI(
     pedidos,

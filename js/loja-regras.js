@@ -24,18 +24,52 @@ function intervaloLojaUI(data, regra) {
   if (fim <= inicio) fim += 86400000;
   return { inicio, fim };
 }
+function horarioDiaLojaUI(config, dia) {
+  const especial = config.excecoes?.[dia];
+  if (especial && !especial.herdarHorario) return especial;
+  if (especial?.feriado && config.feriados?.horario) return config.feriados.horario;
+  const semana = new Date(`${dia}T12:00:00-04:00`).getUTCDay();
+  return (config.horarios || horariosPadraoLojaUI())[semana];
+}
+function noiteLojaUI(config = {}, em = Date.now()) {
+  const hoje = dataLojaUI(em);
+  for (const dia of [dataLojaUI(em - 86400000), hoje]) {
+    const intervalo = intervaloLojaUI(dia, horarioDiaLojaUI(config, dia));
+    if (intervalo && em >= intervalo.inicio && em < intervalo.fim) return { dia, ...intervalo };
+  }
+  return null;
+}
+function precosNoiteLojaUI(config = {}, em = Date.now()) {
+  if (!config.feriados && !config.excecoes) return {};
+  const noite = noiteLojaUI(config, em);
+  if (!noite) return {};
+  const especial = config.excecoes?.[noite.dia];
+  const geral = especial?.feriado ? config.feriados?.precos : null;
+  const precos = { ...geral, ...especial?.precos };
+  if (especial?.feriado) precos.entrega = { ...precos.entrega, feriado: true };
+  return precos;
+}
+function precificarProdutoLojaUI(produto, precos) {
+  if (!precos) return produto;
+  const especifico = precos.itens?.find((item) => item.id === produto.id);
+  const centavos =
+    especifico?.centavos ??
+    (!precos.categoria || precos.categoria === produto.categoria ? precos.centavos : null);
+  if (!Number.isSafeInteger(centavos) || !centavos || Math.abs(centavos) > 100000) return produto;
+  const ajustado = { ...produto };
+  for (const campo of ["preco", "precoIndustrial", "precoFrango", "precoFile"]) {
+    const valor = Number(produto[campo]);
+    if (Number.isFinite(valor) && valor > 0)
+      ajustado[campo] = Math.max(1, Math.round(valor * 100) + centavos) / 100;
+  }
+  return ajustado;
+}
 function estadoCanalLojaUI(config = {}, canal = "site", em = Date.now()) {
   const manual = config.canais?.[canal];
   if (typeof manual === "boolean") return { aberta: manual, modo: "manual" };
   if (manual !== null) return { aberta: config.aberta !== false, modo: "manual" };
-  const hoje = dataLojaUI(em);
-  for (const dia of [dataLojaUI(em - 86400000), hoje]) {
-    const semana = new Date(`${dia}T12:00:00-04:00`).getUTCDay();
-    const regra = config.excecoes?.[dia] || (config.horarios || horariosPadraoLojaUI())[semana];
-    const intervalo = intervaloLojaUI(dia, regra);
-    if (intervalo && em >= intervalo.inicio && em < intervalo.fim)
-      return { aberta: true, modo: "programado", ...intervalo };
-  }
+  const noite = noiteLojaUI(config, em);
+  if (noite) return { aberta: true, modo: "programado", inicio: noite.inicio, fim: noite.fim };
   return { aberta: false, modo: "programado" };
 }
 function tipoPedidoDisponivelLojaUI(config = {}, tipo) {
@@ -56,6 +90,10 @@ if (typeof module !== "undefined")
     dataLojaUI,
     horariosPadraoLojaUI,
     intervaloLojaUI,
+    horarioDiaLojaUI,
+    noiteLojaUI,
+    precosNoiteLojaUI,
+    precificarProdutoLojaUI,
     estadoCanalLojaUI,
     tipoPedidoDisponivelLojaUI,
     modoPagamentoLojaUI,

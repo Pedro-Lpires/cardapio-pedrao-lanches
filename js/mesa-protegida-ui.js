@@ -133,6 +133,7 @@ function bancoVisitaMesaUI() {
 }
 async function iniciarMesaProtegidaUI(numero) {
   const dados = await mesaProtegidaUI.abrir(numero);
+  globalThis.precosProdutosMesaUI = dados.precosProdutos;
   mesaAutoatendimentoAtual = dados.mesa;
   mesaAutoatendimentoId = dados.mesa.id;
   let anterior = dados;

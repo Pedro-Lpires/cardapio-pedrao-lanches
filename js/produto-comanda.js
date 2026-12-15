@@ -46,19 +46,38 @@ async function buscarAdicionaisPainelUI() {
   return adicionaisPainelBuscaUI;
 }
 
+let cachePrecosAtendenteUI;
+async function precosAtendenteUI() {
+  if (typeof precosNoiteLojaUI !== "function") return null;
+  if (!cachePrecosAtendenteUI || cachePrecosAtendenteUI.expira <= Date.now()) {
+    const consulta = db.collection("config").doc("loja").get();
+    cachePrecosAtendenteUI = { consulta, expira: Date.now() + 15000 };
+    consulta.catch(() => {
+      if (cachePrecosAtendenteUI?.consulta === consulta) cachePrecosAtendenteUI = null;
+    });
+  }
+  const loja = (await cachePrecosAtendenteUI.consulta).data() || {};
+  return precosNoiteLojaUI(loja).produtos;
+}
+async function produtoAtendenteComPrecoUI(doc) {
+  const precos = await precosAtendenteUI();
+  const produto = { ...doc.data(), id: doc.id };
+  return precos ? precificarProdutoLojaUI(produto, precos) : produto;
+}
 async function abrirPainelProduto(comandaId, produtoId) {
   const doc = await db.collection("produtos").doc(produtoId).get();
 
   if (!doc.exists) return;
 
-  const produto = doc.data();
+  const dados = doc.data();
   if (
-    (produto.somenteAtendente ? !produto.disponivelAtendimento : produto.ativo === false) ||
-    produto.esgotado
+    (dados.somenteAtendente ? !dados.disponivelAtendimento : dados.ativo === false) ||
+    dados.esgotado
   ) {
     mostrarAvisoUI("Produto indisponível no momento.");
     return;
   }
+  const produto = await produtoAtendenteComPrecoUI(doc);
   modoPersonalizacaoCombo = "";
   configuracoesLanchesCombo = {};
   configuracaoTodosCombo = null;
@@ -700,7 +719,7 @@ async function adicionarProdutoConfiguradoComanda(comandaId, produtoId) {
     return alert("Produto não encontrado.");
   }
 
-  const produto = docProduto.data();
+  const produto = await produtoAtendenteComPrecoUI(docProduto);
   if (
     (produto.somenteAtendente ? !produto.disponivelAtendimento : produto.ativo === false) ||
     produto.esgotado

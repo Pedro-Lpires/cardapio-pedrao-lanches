@@ -36,6 +36,23 @@ const { fixture } = require("./pedido-publico.test.cjs");
   }
   f.registros.set("cuponsDesconto/COCA200", { ...cupom, itemNome: "" });
   await assert.rejects(f.servico.conferir({ pedido: compra }), (e) => e.status === 409);
+  const banner = { id: "banner-pronto", tipo: "item", produtoId: "bagunca", personalizar: false };
+  f.registros.set("config/destaques", { mostrar: true, itens: [banner] });
+  const fechado = {
+    ...compra,
+    cupomDescontoCodigo: "",
+    itens: [{ produtoId: "bagunca", bannerId: banner.id, quantidade: 2 }],
+  };
+  const cotacao = (await f.servico.conferir({ pedido: fechado })).pedido;
+  assert.equal(cotacao.valorTotal, 50);
+  assert.equal(cotacao.itens[0].semPersonalizacao, true);
+  assert.equal(cotacao.itens[0].bannerId, banner.id);
+  await assert.rejects(
+    f.servico.conferir({
+      pedido: { ...fechado, itens: [{ ...fechado.itens[0], observacao: "sem pão" }] },
+    }),
+    /vem pronto/,
+  );
   assert.equal(
     [...f.registros.keys()].filter((p) => p.startsWith("pedidos/")).length,
     0,

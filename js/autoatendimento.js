@@ -782,7 +782,11 @@ async function carregarCardapioAutoatendimento(adicionaisProntos) {
         return;
       }
 
-      produtosAutoatendimento.push(produto);
+      produtosAutoatendimento.push(
+        typeof precificarProdutoLojaUI === "function"
+          ? precificarProdutoLojaUI(produto, globalThis.precosProdutosMesaUI)
+          : produto,
+      );
     });
 
     // =========================

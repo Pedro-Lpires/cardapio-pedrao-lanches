@@ -9,6 +9,8 @@ const {
   estadoCanalLojaUI,
   tipoPedidoDisponivelLojaUI,
   modoPagamentoLojaUI,
+  precosNoiteLojaUI,
+  precificarProdutoLojaUI,
 } = require("../../js/loja-regras.js");
 const { ErroRecuperacao } = require("./recuperacao-acesso.cjs");
 const { ORIGEM_ENTREGA } = require("./frete-rota.cjs");
@@ -84,8 +86,8 @@ function distanciaPedido(ponto) {
       Math.sin(rad(ponto.longitude - ORIGEM_ENTREGA.longitude) / 2) ** 2;
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 }
-function taxaPedido(km, em) {
-  return taxaEntregaRegraUI(km, em);
+function taxaPedido(km, em, ajuste) {
+  return taxaEntregaRegraUI(km, em, ajuste);
 }
 function pontoEntrega(entrada) {
   if (entrada?.areaUrbanaConfirmada !== true)
@@ -95,10 +97,10 @@ function pontoEntrega(entrada) {
 function validarAlcanceEntrega(km) {
   if (km > 200) throw new ErroRecuperacao(400, "Localização muito distante. Confira com a loja.");
 }
-function taxaEntregaSegura(km, em) {
+function taxaEntregaSegura(km, em, ajuste) {
   validarAlcanceEntrega(km);
   try {
-    return taxaPedido(km, em);
+    return taxaPedido(km, em, ajuste);
   } catch (e) {
     throw new ErroRecuperacao(400, e.message);
   }
@@ -322,11 +324,18 @@ function criarServicoPedidoPublico({
         dadosCatalogo
           .filter((d) => d.exists && d.ref.path.startsWith(tipo + "/"))
           .map((d) => ({ ...d.data(), id: d.id }));
+      const precos = precosNoiteLojaUI(loja.data() || {}, existente?.dataMs || em);
+      const destaques = entrada.itens.some((i) => i.bannerId != null)
+        ? (await t.get(db.collection("config").doc("destaques"))).data()
+        : null;
       const itens = reconstruirItensPedido(
         entrada.itens,
-        catalogo("produtos"),
+        catalogo("produtos").map((p) => precificarProdutoLojaUI(p, precos.produtos)),
         catalogo("adicionais"),
-        { local },
+        {
+          local,
+          banners: destaques?.mostrar && Array.isArray(destaques.itens) ? destaques.itens : [],
+        },
       );
       const clienteDoc = cr ? await t.get(cr) : null;
       let cliente = clienteDoc?.exists ? clienteDoc.data() : null;
@@ -372,7 +381,9 @@ function criarServicoPedidoPublico({
           : rotasEntrega
             ? rotasEntrega.conferir(ponto, entrada.cotacaoFrete, em)
             : distanciaPedido(ponto);
-        taxa = mesmoDestino ? centavos(existente.taxaEntrega) : centavos(taxaEntregaSegura(km, em));
+        taxa = mesmoDestino
+          ? centavos(existente.taxaEntrega)
+          : centavos(taxaEntregaSegura(km, em, precos.entrega));
         const destino = new URL("/localizacao.html", site);
         destino.searchParams.set("p", ponto.latitude + "," + ponto.longitude);
         localizacao = destino.href;
@@ -981,13 +992,17 @@ function criarServicoPedidoPublico({
     numeracaoInicial: (dia) => numerosExistentes(dia, false),
     async prepararItens(entradas) {
       const refs = await referenciasCatalogo(entradas);
-      return async (t) => {
+      return async (t, loja = {}, em = agora()) => {
         const docs = await Promise.all(refs.map((r) => t.get(r)));
         const catalogo = (colecao) =>
           docs
             .filter((d) => d.exists && d.ref.path.startsWith(colecao + "/"))
             .map((d) => ({ ...d.data(), id: d.id }));
-        return reconstruirItensPedido(entradas, catalogo("produtos"), catalogo("adicionais"), {
+        const precos = precosNoiteLojaUI(loja, em);
+        const produtos = catalogo("produtos").map((p) =>
+          precificarProdutoLojaUI(p, precos.produtos),
+        );
+        return reconstruirItensPedido(entradas, produtos, catalogo("adicionais"), {
           local: true,
         });
       };
@@ -1010,7 +1025,10 @@ function criarServicoPedidoPublico({
       const em = agora();
       await consumirTentativa({ origemRede, em });
       const cotacao = await rotasEntrega.cotar(ponto, em);
-      return { frete: { ...cotacao, taxaEntrega: taxaEntregaSegura(cotacao.distanciaKm, em) } };
+      const ajuste = precosNoiteLojaUI(config, em).entrega;
+      return {
+        frete: { ...cotacao, taxaEntrega: taxaEntregaSegura(cotacao.distanciaKm, em, ajuste) },
+      };
     },
   };
 }
