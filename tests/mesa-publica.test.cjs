@@ -163,6 +163,19 @@ const item = { produtoId: "bagunca", quantidade: 1, tipoCarne: "artesanal", prec
     (e) => e.status === 401,
   );
   await assert.rejects(f.mesas.estado({ mesa: 21 }), (e) => e.status === 400);
+  f = montar();
+  const numerar = f.servico.numeracaoInicialMesa;
+  let consultasHistoricas = 0;
+  f.servico.numeracaoInicialMesa = (dia) => {
+    consultasHistoricas++;
+    return numerar(dia);
+  };
+  f.registros.set("pedidos/anterior", { diaOperacional: "2026-11-03", numeroDia: 8 });
+  await Promise.all([f.mesas.iniciar(a), f.mesas.iniciar(b)]);
+  const pedir = (v) => f.mesas.enviar({ ...v, itens: [item], valorTotalEsperado: 25 });
+  assert.equal((await pedir(a)).sessao.pedidosMesa[0].numero, 9);
+  assert.equal((await pedir(b)).sessao.pedidosMesa[0].numero, 10);
+  assert.equal(consultasHistoricas, 1, "Só procura números antigos quando o contador falta");
   console.log(
     "PASS: mesa protegida libera as visitas anteriores à ocupação, preserva comandas separadas, evita duplicação e encerra carrinhos ao liberar a mesa.",
   );

@@ -191,11 +191,13 @@ function criarServicoPedidoPublico({
     }
     return [...refs.values()];
   }
-  async function numerosExistentes(dia, entrega) {
-    const ref = db
-      .collection("config")
-      .doc((entrega ? "contadorEntregas_" : "contadorPedidos_") + dia);
-    if ((await ref.get()).exists) return 0;
+  async function numerosExistentes(dia, entrega, contadorJaConferido = false) {
+    if (!contadorJaConferido) {
+      const ref = db
+        .collection("config")
+        .doc((entrega ? "contadorEntregas_" : "contadorPedidos_") + dia);
+      if ((await ref.get()).exists) return 0;
+    }
     // Faz a transição sem repetir números dos pedidos já criados pelo site anterior.
     const inicio = Date.parse(dia + "T14:00:00Z");
     const [marcados, porData] = await Promise.all([
@@ -1001,7 +1003,7 @@ function criarServicoPedidoPublico({
     suporte,
     responderSuporte,
     encerrarSuporte,
-    numeracaoInicial: (dia) => numerosExistentes(dia, false),
+    numeracaoInicialMesa: (dia) => numerosExistentes(dia, false, true),
     async prepararItens(entradas) {
       const refs = await referenciasCatalogo(entradas);
       return async (t, loja = {}, em = agora()) => {

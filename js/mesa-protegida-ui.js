@@ -11,7 +11,8 @@ function criarMesaProtegidaUI({
     chave = (n) => "pedrao-visita-v1:" + n;
   const envios = new Map();
   let aberturaAgrupada = true,
-    aberturaConfirmada = false;
+    aberturaConfirmada = false,
+    autenticacaoPendente = null;
   const ativoMesa = () => (aberturaConfirmada ? Promise.resolve(true) : ativo());
   function segredo(n, criar = false) {
     let v = memoria.get(n);
@@ -81,11 +82,27 @@ function criarMesaProtegidaUI({
       throw Object.assign(Error(d.erro || "Não foi possível conferir o atendimento."), {
         status: r.status,
       });
-    if (d.token) await autenticarVisita(d.token, d.visitaUid);
+    if (d.token) {
+      const autenticar = () => autenticarVisita(d.token, d.visitaUid);
+      if (acao === "enviar") {
+        // O envio já foi gravado. A credencial só é necessária aos ouvintes da mesa.
+        autenticacaoPendente = Promise.resolve()
+          .then(autenticar)
+          .catch(autenticar)
+          .then(
+            () => true,
+            () => false,
+          );
+      } else {
+        await autenticar();
+        autenticacaoPendente = null;
+      }
+    }
     return d;
   }
   return {
     ativo: ativoMesa,
+    autenticacaoParaAcompanhar: () => autenticacaoPendente,
     async abrir(n) {
       if (aberturaAgrupada) {
         try {

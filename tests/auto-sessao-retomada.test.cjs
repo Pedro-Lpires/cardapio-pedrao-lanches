@@ -157,6 +157,16 @@ function preparar() {
   c.agendarExpiracaoRascunhoAutoUI();
   assert.equal(timers.size, 0, "Pedido enviado depende da comanda aberta");
   preparar();
+  let autenticar;
+  const autenticacao = new Promise((resolve) => (autenticar = resolve));
+  c.mesaProtegidaUI = { autenticacaoParaAcompanhar: () => autenticacao, apagar() {} };
+  c.sessaoAutoatendimentoAtual.sessaoProtegida = 1;
+  const acompanhando = c.acompanharSessaoEnviadaAutoUI();
+  assert.equal(ouvintes.size, 0, "Ouvintes privados esperam a credencial da visita");
+  autenticar(true);
+  await acompanhando;
+  assert.equal(ouvintes.size, 2);
+  delete c.mesaProtegidaUI;
   c.acompanharSessaoEnviadaAutoUI();
   assert.equal(ouvintes.size, 2);
   c.acompanharSessaoEnviadaAutoUI();

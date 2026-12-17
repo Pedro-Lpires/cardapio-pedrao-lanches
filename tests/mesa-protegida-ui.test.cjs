@@ -8,6 +8,7 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
     usuario = null,
     credenciaisEsperadas = "omit",
     conferenciasDisponibilidade = 0,
+    atrasoAutenticacao,
     respostaAbertura;
   const factory = () =>
     criarMesaProtegidaUI({
@@ -30,7 +31,10 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
           return () => {};
         },
       },
-      autenticarVisita: async (...args) => tokens.push(args),
+      autenticarVisita: async (...args) => {
+        tokens.push(args);
+        await atrasoAutenticacao;
+      },
       fetchHttp: async (url, opcoes) => {
         assert.equal(url, "/api/mesa-publica");
         const d = JSON.parse(opcoes.body);
@@ -69,9 +73,19 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
   );
   assert.equal((await ui.retomar(2)).sessao, null, "Outra mesa tem sua própria visita");
   usuario = { uid: "cliente", getIdToken: async () => "token-cliente" };
-  await ui.enviar(1, [{ produtoId: "lanche", quantidade: 1 }], 25);
+  let liberarAutenticacao;
+  atrasoAutenticacao = new Promise((resolve) => (liberarAutenticacao = resolve));
+  const resposta = await Promise.race([
+    ui.enviar(1, [{ produtoId: "lanche", quantidade: 1 }], 25),
+    new Promise((resolve) => setImmediate(resolve)),
+  ]);
+  assert.equal(resposta?.sessao.id, "sessao-propria", "Confirmação não aguarda o login da visita");
   assert.match(chamadas.at(-1).chaveEnvio, /^[a-f0-9]{64}$/);
   assert.deepEqual(tokens[0], ["token-visita", "uid-visita"]);
+  const acompanhar = ui.autenticacaoParaAcompanhar();
+  assert.equal(await Promise.race([acompanhar, Promise.resolve("aguardando")]), "aguardando");
+  liberarAutenticacao();
+  assert.equal(await acompanhar, true);
   await ui.solicitar(1, "atendente", true);
   assert.equal(
     chamadas.at(-1).segredo,

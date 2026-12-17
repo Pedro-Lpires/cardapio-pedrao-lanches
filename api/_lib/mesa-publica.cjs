@@ -273,12 +273,14 @@ function criarServicoMesaPublica({
     const chave = d.chaveEnvio;
     if (chave != null && (typeof chave !== "string" || !/^[a-f0-9]{24,64}$/.test(chave)))
       throw new ErroRecuperacao(400, "Identificador do envio inválido.");
-    const cliente = d.authorization ? (await pedidos.perfil(d)).cliente : null;
-    const preparar = await pedidos.prepararItens(d.itens),
-      dia = diaPedido(agora()),
-      inicial = revisar ? 0 : await pedidos.numeracaoInicial(dia);
+    const [cliente, preparar] = await Promise.all([
+      d.authorization ? pedidos.clienteParaMesa(d) : null,
+      pedidos.prepararItens(d.itens),
+    ]);
+    const dia = diaPedido(agora());
+    const lojaRef = db.collection("config").doc("loja");
     const v = await db.runTransaction(async (t) => {
-      const v = await lerVisita(t, d);
+      const [v, loja] = await Promise.all([lerVisita(t, d), t.get(lojaRef)]);
       if (!v || v.encerrada)
         throw new ErroRecuperacao(
           410,
@@ -288,7 +290,6 @@ function criarServicoMesaPublica({
       if (!revisar && (chaves.includes(chave) || (v.sessao.pedidoEnviado && !chave))) return v;
       if (v.sessao.clienteAuthUid && v.sessao.clienteAuthUid !== cliente?.authUid)
         throw new ErroRecuperacao(401, "Entre novamente na sua conta antes de enviar o pedido.");
-      const loja = await t.get(db.collection("config").doc("loja"));
       if (revisar) {
         const pr = db.collection("pedidos").doc(v.sessao.pedidoId || "invalido"),
           ps = await t.get(pr),
@@ -370,7 +371,12 @@ function criarServicoMesaPublica({
       const quitado = atual?.pagamentoConfirmado === true;
       if (atual && !quitado && atual.pagamentoAntecipado)
         throw new ErroRecuperacao(409, "Conclua o pagamento atual antes de enviar outro pedido.");
-      const itens = await preparar(t, loja.data() || {});
+      const contador =
+        !atual || quitado ? db.collection("config").doc("contadorPedidos_" + dia) : null;
+      const [itens, cd] = await Promise.all([
+        preparar(t, loja.data() || {}),
+        contador ? t.get(contador) : null,
+      ]);
       const valorTotal = itens.reduce((s, i) => s + centavos(i.subtotal), 0) / 100;
       if (
         !Number.isFinite(d.valorTotalEsperado) ||
@@ -425,9 +431,7 @@ function criarServicoMesaPublica({
           sessao: { ...v.sessao, ...sessaoPatch },
         };
       }
-      const contador = db.collection("config").doc("contadorPedidos_" + dia);
-      const cd = await t.get(contador);
-      const ultimo = cd.exists ? cd.data().ultimoNumero : inicial;
+      const ultimo = cd.exists ? cd.data().ultimoNumero : await pedidos.numeracaoInicialMesa(dia);
       if (!Number.isSafeInteger(ultimo) || ultimo < 0) throw Error("Confira a numeração.");
       const numero = ultimo + 1;
       const data = new Date(em).toISOString();

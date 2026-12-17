@@ -206,10 +206,19 @@ async function recuperarSessaoDaMesaAutoUI() {
   salvarIdentificacaoSessaoAutoUI(id);
   return { ...sessao, id: doc.id };
 }
-function acompanharSessaoEnviadaAutoUI() {
+async function acompanharSessaoEnviadaAutoUI() {
   pararAcompanhamentoSessaoAutoUI();
   const sessao = sessaoAutoatendimentoAtual;
   if (!sessao?.pedidoEnviado || !sessao.comandaId) return;
+  const observadores = observadoresSessaoAutoUI;
+  const autenticacao =
+    sessao.sessaoProtegida === 1 && typeof mesaProtegidaUI !== "undefined"
+      ? mesaProtegidaUI.autenticacaoParaAcompanhar?.()
+      : null;
+  if (autenticacao) {
+    if (!(await autenticacao) || observadores !== observadoresSessaoAutoUI) return;
+    if (sessaoAutoatendimentoAtual?.id !== sessao.id) return;
+  }
   for (const [colecao, id, valido] of [
     [
       "comandas",
@@ -224,7 +233,7 @@ function acompanharSessaoEnviadaAutoUI() {
       .collection(colecao)
       .doc(id);
     if (typeof ref.onSnapshot !== "function") continue;
-    observadoresSessaoAutoUI.push(
+    observadores.push(
       ref.onSnapshot(
         (doc) => {
           if (sessaoAutoatendimentoAtual?.id !== sessao.id) return;
