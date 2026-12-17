@@ -7,6 +7,10 @@
 let mesaAbertaAtual = null;
 let comandaAbertaAtual = null;
 let listenerChamadosMesaAtendente = null;
+let versaoListenerChamadosMesaAtendente = 0;
+let repetirListenerChamadosMesaAtendente = null;
+let tentativasListenerChamadosMesaAtendente = 0;
+let falhaListenerChamadosMesaAtendente = "";
 
 let chamadosMesaAbertosAtendente = [];
 let pedidoEntregaAtual = null;
@@ -22,7 +26,6 @@ let itensPagamentoSeparadoAtual = [];
 
 let cupomPagamentoSeparadoAtual = null;
 
-let cuponsPagamentoSeparadoAtuais = [];
 let cupomPagamentoAtendenteAtual = null;
 
 let cuponsPagamentoAtendenteAtuais = [];
@@ -81,6 +84,7 @@ if (boxNome && nomeAtendente) {
 }
 
 async function logoutAtendente() {
+  encerrarListenerChamadosMesaAtendente();
   localStorage.removeItem("funcionarioSalvoPedrao");
   sessionStorage.removeItem("cozinhaAcessoPedrao");
   localStorage.removeItem("cozinhaAcessoPedrao");
@@ -3176,6 +3180,10 @@ function renderizarChamadosMesaAtendente() {
     return;
   }
 
+  const avisoConexao = falhaListenerChamadosMesaAtendente
+    ? `<p role="status">${falhaListenerChamadosMesaAtendente}</p><button type="button" onclick="tentarNovamenteChamadosMesaAtendente()">Tentar novamente</button>`
+    : "";
+
   // =========================
   // NENHUM CHAMADO
   // =========================
@@ -3188,9 +3196,7 @@ function renderizarChamadosMesaAtendente() {
             </h3>
 
 
-            <p>
-                Nenhuma mesa chamou o atendente.
-            </p>
+            ${avisoConexao || "<p>Nenhuma mesa chamou o atendente.</p>"}
 
         `;
     if (typeof montarConfiguracaoSomChamadosUI === "function")
@@ -3213,6 +3219,7 @@ function renderizarChamadosMesaAtendente() {
         <h3>
             🔔 Chamados
         </h3>
+        ${avisoConexao}
 
 
         <p>
@@ -3342,22 +3349,35 @@ function calcularTempoChamadoMesa(criadoEmMs) {
 
   return `Chamou há ${horas} horas`;
 }
+function encerrarListenerChamadosMesaAtendente() {
+  versaoListenerChamadosMesaAtendente++;
+  clearTimeout(repetirListenerChamadosMesaAtendente);
+  repetirListenerChamadosMesaAtendente = null;
+  listenerChamadosMesaAtendente?.();
+  listenerChamadosMesaAtendente = null;
+}
+
+function tentarNovamenteChamadosMesaAtendente() {
+  tentativasListenerChamadosMesaAtendente = 0;
+  iniciarListenerChamadosMesaAtendente();
+}
+
 function iniciarListenerChamadosMesaAtendente() {
-  // =========================
-  // EVITAR LISTENER DUPLICADO
-  // =========================
-
-  if (listenerChamadosMesaAtendente) {
-    listenerChamadosMesaAtendente();
-
-    listenerChamadosMesaAtendente = null;
-  }
+  encerrarListenerChamadosMesaAtendente();
+  const versao = versaoListenerChamadosMesaAtendente;
+  const atualizarTela = () => {
+    const area = document.getElementById("area-chamados-mesa-atendente");
+    if (area?.style.display === "block") renderizarChamadosMesaAtendente();
+  };
 
   listenerChamadosMesaAtendente = db
     .collection("chamadosMesa")
     .where("status", "==", "aberto")
     .onSnapshot(
       (snapshot) => {
+        if (versao !== versaoListenerChamadosMesaAtendente) return;
+        tentativasListenerChamadosMesaAtendente = 0;
+        falhaListenerChamadosMesaAtendente = "";
         const janela = obterJanelaAtualPedidosAtendente();
 
         const chamados = [];
@@ -3394,17 +3414,32 @@ function iniciarListenerChamadosMesaAtendente() {
         // ATUALIZA AUTOMATICAMENTE
         // =========================
 
-        const area = document.getElementById("area-chamados-mesa-atendente");
-
-        if (area && area.style.display === "block") {
-          renderizarChamadosMesaAtendente();
-        }
+        atualizarTela();
       },
 
       (erro) => {
+        if (versao !== versaoListenerChamadosMesaAtendente) return;
         console.error("Erro ao ouvir chamados das mesas:", erro);
+        encerrarListenerChamadosMesaAtendente();
+        const semPermissao = /(?:^|\/)(permission-denied|unauthenticated)$/.test(erro?.code || "");
+        if (semPermissao) {
+          falhaListenerChamadosMesaAtendente =
+            "Sua sessão precisa ser conferida. Entre novamente para ver os chamados.";
+        } else if (tentativasListenerChamadosMesaAtendente < 5) {
+          const atraso = Math.min(30000, 2000 * 2 ** tentativasListenerChamadosMesaAtendente++);
+          falhaListenerChamadosMesaAtendente =
+            "Conexão com os chamados interrompida. Reconectando…";
+          repetirListenerChamadosMesaAtendente = setTimeout(
+            iniciarListenerChamadosMesaAtendente,
+            atraso,
+          );
+        } else {
+          falhaListenerChamadosMesaAtendente =
+            "Sem conexão com os chamados. Toque para tentar novamente.";
+        }
         if (typeof informarFalhaChamadosAtendenteUI === "function")
           informarFalhaChamadosAtendenteUI();
+        atualizarTela();
       },
     );
 }
@@ -5229,7 +5264,7 @@ async function abrirFechamentoComanda(comandaId) {
             Como será o pagamento?
         </h4>
 
-
+        <div class="pagamento-escolha-comanda-ui">
         <button
             type="button"
             onclick="
@@ -5252,6 +5287,7 @@ async function abrirFechamentoComanda(comandaId) {
         >
             🧾 Separado
         </button>
+        </div>
 
     `;
 
@@ -5797,7 +5833,7 @@ ${
         <br><br>
 
 
-        <button
+        <div class="pagamento-confirmacao-acoes-ui"><button
             type="button"
             onclick="
                 confirmarPagamentoTudoJunto(
@@ -5807,7 +5843,7 @@ ${
             "
         >
             ✅ PAGO
-        </button>
+        </button></div>
 
     `;
 }
@@ -6765,177 +6801,27 @@ async function continuarPagamentoSeparado(comandaId) {
 
   cupomPagamentoSeparadoAtual = null;
 
-  cuponsPagamentoSeparadoAtuais = [];
-
   // =========================
   // ABRIR PAGAMENTO
   // =========================
 
-  abrirIdentificacaoPagamentoSeparado(comandaId, total);
+  await abrirIdentificacaoPagamentoSeparado(comandaId, total, comanda);
 }
-async function abrirIdentificacaoPagamentoSeparado(comandaId, total) {
-  const area = document.getElementById("area-fechamento-comanda");
-
-  if (!area) {
-    return;
+async function abrirIdentificacaoPagamentoSeparado(comandaId, total, comanda) {
+  if (!document.getElementById("area-fechamento-comanda")) return;
+  if (!comanda) {
+    const doc = await db.collection("comandas").doc(comandaId).get();
+    if (!doc.exists) return avisoOperacao("Comanda não encontrada.");
+    comanda = doc.data();
   }
-
-  const docComanda = await db.collection("comandas").doc(comandaId).get();
-
-  if (!docComanda.exists) {
-    alert("Comanda não encontrada.");
-
-    return;
-  }
-
-  const comanda = docComanda.data();
-
-  comanda.clienteId =
-    comanda.clienteId || comanda.clienteTelefone || comanda.telefoneCliente || null;
-  if (!comanda.clienteId && comanda.sessaoAutoatendimentoId) {
+  let id = comanda.clienteId || comanda.clienteTelefone || comanda.telefoneCliente;
+  if (!id && comanda.sessaoAutoatendimentoId) {
     const sessao = await db.collection("sessoesMesa").doc(comanda.sessaoAutoatendimentoId).get();
-    comanda.clienteId = sessao.data()?.clienteId || null;
+    id = sessao.data()?.clienteId;
   }
-  let htmlClienteComanda = "";
-
-  // =========================
-  // CONTA JÁ VINCULADA
-  // =========================
-
-  if (comanda.clienteId) {
-    const clienteDoc = await db.collection("clientes").doc(comanda.clienteId).get();
-
-    if (clienteDoc.exists) {
-      const cliente = clienteDoc.data();
-
-      htmlClienteComanda = `
-
-                <button
-                    type="button"
-                    onclick="
-                        selecionarClientePagamentoSeparado(
-                            '${comandaId}',
-                            ${total},
-                            '${clienteDoc.id}'
-                        )
-                    "
-                >
-                    Continuar como ${escaparOperacao(cliente.nome || comanda.cliente || "Cliente")}
-                </button>
-
-                <br><br>
-
-            `;
-    }
-  }
-
-  area.innerHTML = `
-
-        <button
-            type="button"
-            onclick="
-                abrirPagamentoSeparado(
-                    '${comandaId}'
-                )
-            "
-        >
-            ⬅ Voltar
-        </button>
-
-
-        <h3>
-            Quem está pagando esta parte?
-        </h3>
-
-
-        <p>
-            Valor selecionado:
-            <strong>
-                R$ ${Number(total).toFixed(2)}
-            </strong>
-        </p>
-
-
-        ${htmlClienteComanda}
-
-
-        <button
-            type="button"
-            onclick="
-                mostrarBuscaClientePagamentoSeparado()
-            "
-        >
-            🔎 Usar outro cliente
-        </button>
-
-
-        <br><br>
-
-
-        <button
-            type="button"
-            onclick="
-                selecionarPagamentoSemConta(
-                    '${comandaId}',
-                    ${total}
-                )
-            "
-        >
-            ➡ Continuar sem conta
-        </button>
-
-
-        <div
-            id="busca-cliente-pagamento-separado"
-            style="
-                display:none;
-                margin-top:20px;
-            "
-        >
-
-            <hr>
-
-            <label>
-                Telefone ou código do cliente
-            </label>
-
-            <br><br>
-
-            <input
-                type="text"
-                id="busca-cliente-separado"
-                placeholder="Telefone ou código"
-            >
-
-            <button
-                type="button"
-                onclick="
-                    buscarClientePagamentoSeparado(
-                        '${comandaId}',
-                        ${total}
-                    )
-                "
-            >
-                Buscar
-            </button>
-
-
-            <div
-                id="resultado-cliente-separado"
-                style="margin-top:15px;"
-            ></div>
-
-        </div>
-
-    `;
+  return abrirBeneficiosPagamentoSeparado(comandaId, total, id || null, comanda.cliente);
 }
-function mostrarBuscaClientePagamentoSeparado() {
-  const area = document.getElementById("busca-cliente-pagamento-separado");
 
-  if (area) {
-    area.style.display = "block";
-  }
-}
 async function calcularFidelidadeClientePagamentoSeparado(clienteId, valorOriginal) {
   const resultado = {
     cliente: null,
@@ -7012,212 +6898,192 @@ async function abrirBeneficiosPagamentoSeparado(
   clienteNome = null,
 ) {
   const area = document.getElementById("area-fechamento-comanda");
-
-  if (!area) {
-    return;
-  }
-
-  // =========================
-  // LIMPAR CUPOM ANTERIOR
-  // =========================
-
+  if (!area) return;
+  const previsao = await calcularFidelidadeClientePagamentoSeparado(clienteId, valorOriginal);
+  let cliente = previsao.cliente;
+  let cupom = null;
   cupomPagamentoSeparadoAtual = null;
-
-  // =========================
-  // BUSCAR CUPONS VÁLIDOS
-  // SOMENTE PARA OS ITENS
-  // DESTA PARTE
-  // =========================
-
-  cuponsPagamentoSeparadoAtuais = await buscarCuponsElegiveisAtendente(
-    valorOriginal,
-
-    itensPagamentoSeparadoAtual,
-    clienteId,
-  );
-
-  const previsao = await calcularFidelidadeClientePagamentoSeparado(
-    clienteId,
-    Number(valorOriginal),
-  );
-  const bonusPrevisto = Number(previsao.descontoFidelidade || 0);
-  let htmlCupons = "";
-
-  if (cuponsPagamentoSeparadoAtuais.length === 0) {
-    htmlCupons = `
-
-            <p>
-                Nenhum cupom disponível
-                para este pagamento.
-            </p>
-
-        `;
-  } else {
-    cuponsPagamentoSeparadoAtuais.forEach((cupom) => {
-      htmlCupons += `
-
-                        <div
-                            style="
-                                margin-bottom:10px;
-                                padding:10px;
-                                border:1px solid #444;
-                                border-radius:8px;
-                            "
-                        >
-
-                            <strong>
-                                🎟 ${cupom.codigo}
-                            </strong>
-
-                            <br>
-
-                            ${cupom.nome || ""}
-
-                            <br><br>
-
-                            Desconto nesta parte:
-
-                            <strong>
-                                R$ ${Number(cupom.descontoCalculado || 0).toFixed(2)}
-                            </strong>
-
-                            <br><br>
-
-                            <button
-                                type="button"
-                                onclick="
-                                    selecionarCupomPagamentoSeparado(
-                                        '${comandaId}',
-                                        ${Number(valorOriginal)},
-                                        ${clienteId ? `'${clienteId}'` : "null"},
-                                        ${
-                                          clienteNome
-                                            ? `'${String(clienteNome).replaceAll("'", "\\'")}'`
-                                            : "null"
-                                        },
-                                        '${cupom.id}'
-                                    )
-                                "
-                            >
-                                Usar este cupom
-                            </button>
-
-                        </div>
-
-                    `;
-    });
-  }
-
   area.innerHTML = `
+    <section class="pagamento-conta-beneficios-ui">
+      <h3>Conta e cupom</h3>
+      <p>Valor selecionado <strong>${moedaOperacao(valorOriginal)}</strong></p>
+      <fieldset><legend>Quem está pagando?</legend>
+        <div class="pagamento-conta-escolhas-ui">
+          <button type="button" data-sem-conta aria-pressed="${!cliente}">Sem conta</button>
+          <button type="button" data-outra-conta>Usar outro cliente</button>
+        </div>
+        <p data-nome-cliente ${cliente ? "" : "hidden"}>${cliente ? escaparOperacao(cliente.nome || cliente.nomeReal || clienteNome || "Cliente") : ""}</p>
+        <div data-previsao>
+          ${previsao.descontoFidelidade ? `<p>Bônus fidelidade <strong>− R$ ${previsao.descontoFidelidade.toFixed(2)}</strong></p><p>A pagar sem cupom: <strong>R$ ${previsao.valorFinal.toFixed(2)}</strong></p>` : ""}
+        </div>
+      </fieldset>
+      <div class="pagamento-conta-cupom-ui">
+        <button type="button" data-cupom>Selecionar cupom</button>
+        <p data-cupom-escolhido hidden></p>
+      </div>
+      <button type="button" data-avancar>Continuar para pagamento</button>
+      <p data-status role="status" hidden></p>
+    </section>`;
 
-        <button
-            type="button"
-            onclick="
-                abrirPagamentoSeparado(
-                    '${comandaId}'
-                )
-            "
-        >
-            ⬅ Voltar
-        </button>
-
-
-        <h3>
-            Benefícios
-        </h3>
-
-
-        <p>
-            Valor antes dos benefícios:
-            <strong>
-                R$ ${Number(valorOriginal).toFixed(2)}
-            </strong>
-        </p>
-
-
-        ${bonusPrevisto > 0 ? `<p>Bônus fidelidade: <strong>− R$ ${bonusPrevisto.toFixed(2)}</strong></p><p>A pagar sem cupom: <strong>R$ ${Math.max(0, Number(valorOriginal) - bonusPrevisto).toFixed(2)}</strong></p>` : ""}
-        ${
-          clienteId
-            ? `
-                    <p>
-                        👤 Pagando como:
-                        <strong>
-                            ${clienteNome || "Cliente"}
-                        </strong>
-                    </p>
-                `
-            : `
-                    <p>
-                        👤 Pagamento sem conta
-                    </p>
-                `
-        }
-
-
-        <hr>
-
-
-
-
-
-        <button type="button" class="cupons-pagamento-abrir-ui" aria-expanded="false" onclick="alternarCuponsPagamentoUI()">Cupons disponíveis</button><div id="cupons-disponiveis-pagamento-ui" style="display:none">${htmlCupons}</div>
-
-
-        <hr>
-
-
-        <button
-            type="button"
-            onclick="
-                continuarSemCupomPagamentoSeparado(
-                    '${comandaId}',
-                    ${Number(valorOriginal)},
-                    ${clienteId ? `'${clienteId}'` : "null"},
-                    ${clienteNome ? `'${String(clienteNome).replaceAll("'", "\\'")}'` : "null"}
-                )
-            "
-        >
-            Continuar sem cupom
-        </button>
-
-    `;
+  const tela = area.querySelector(".pagamento-conta-beneficios-ui");
+  const campo = (nome) => tela.querySelector("[data-" + nome + "]");
+  const definirConta = (conta) => {
+    cliente = conta;
+    clienteNome = null;
+    cupom = null;
+    campo("cupom-escolhido").hidden = true;
+    campo("previsao").replaceChildren();
+    campo("sem-conta").setAttribute("aria-pressed", String(!cliente));
+    campo("nome-cliente").hidden = !cliente;
+    campo("nome-cliente").textContent = cliente
+      ? cliente.nome || cliente.nomeReal || "Cliente"
+      : "";
+  };
+  campo("sem-conta").onclick = () => definirConta(null);
+  campo("outra-conta").onclick = () => procurarContaDaParteUI(definirConta);
+  campo("cupom").onclick = () =>
+    abrirCuponsDaParteUI(valorOriginal, cliente?.id, cupom, (escolhido) => {
+      if (!tela.isConnected) return;
+      cupom = escolhido;
+      campo("cupom-escolhido").hidden = !cupom;
+      if (cupom)
+        campo("cupom-escolhido").textContent =
+          cupom.codigo + " · " + moedaOperacao(cupom.descontoCalculado || 0) + " de desconto";
+    });
+  const avancar = campo("avancar");
+  avancar.onclick = async () => {
+    if (avancar.disabled) return;
+    const botoes = [...tela.querySelectorAll("button")];
+    botoes.forEach((botao) => {
+      botao.disabled = true;
+    });
+    avancar.textContent = "Preparando pagamento…";
+    campo("status").hidden = true;
+    cupomPagamentoSeparadoAtual = cupom;
+    try {
+      await finalizarBeneficiosPagamentoSeparado(
+        comandaId,
+        valorOriginal,
+        cliente?.id,
+        cliente ? cliente.nome || cliente.nomeReal || clienteNome || "Cliente" : null,
+        () => tela.isConnected,
+      );
+    } catch {
+      campo("status").textContent = "Não foi possível preparar o pagamento. Tente novamente.";
+      campo("status").hidden = false;
+    } finally {
+      botoes.forEach((botao) => {
+        botao.disabled = false;
+      });
+      avancar.textContent = "Continuar para pagamento";
+    }
+  };
 }
 
-async function selecionarCupomPagamentoSeparado(
-  comandaId,
-  valorOriginal,
-  clienteId,
-  clienteNome,
-  cupomId,
-) {
-  const cupom = cuponsPagamentoSeparadoAtuais.find((item) => item.id === cupomId);
+function procurarContaDaParteUI(aoSelecionar) {
+  const box = janelaProducaoOperacao("conta-parte-comanda-ui", "Usar outra conta");
+  box.classList.add("pagamento-conta-busca-ui");
+  box.innerHTML = `<form>
+    <label for="conta-parte-busca-ui">Telefone com DDD ou CDA</label>
+    <input id="conta-parte-busca-ui" type="tel" inputmode="numeric" autocomplete="off"
+      placeholder="Celular ou CDA" maxlength="16" required>
+    <button type="submit">Buscar cliente</button>
+  </form><div data-resultado role="status"></div>`;
+  const janela = box.closest("dialog");
+  const form = box.querySelector("form");
+  const input = form.querySelector("input");
+  const buscar = form.querySelector("button");
+  const resultado = box.querySelector("[data-resultado]");
+  form.onsubmit = async (evento) => {
+    evento.preventDefault();
+    if (buscar.disabled) return;
+    const chave = input.value.replace(/[^0-9]/g, "");
+    if (![4, 11].includes(chave.length)) {
+      resultado.textContent = "Informe um celular com DDD ou um CDA de quatro dígitos.";
+      return;
+    }
+    buscar.disabled = true;
+    resultado.textContent = "Buscando cliente…";
+    try {
+      const clientes = db.collection("clientes");
+      let doc;
+      if (chave.length === 11) {
+        doc = await lerComPrazoUI(clientes.doc(chave).get());
+      } else {
+        const lista = await lerComPrazoUI(
+          clientes.where("codigoAtivacao", "==", chave).limit(2).get(),
+        );
+        if (lista.docs.length > 1)
+          throw Error("Mais de uma conta tem esse CDA. Busque pelo celular.");
+        doc = lista.docs[0];
+      }
+      if (!janela.open) return;
+      if (!doc?.exists) {
+        resultado.textContent = "Cliente não encontrado.";
+        return;
+      }
+      const conta = { ...doc.data(), id: doc.id };
+      const nome = document.createElement("strong");
+      nome.textContent = conta.nome || conta.nomeReal || "Cliente";
+      const usar = document.createElement("button");
+      usar.type = "button";
+      usar.textContent = "Usar esta conta";
+      usar.onclick = () => {
+        janela.close();
+        aoSelecionar(conta);
+      };
+      resultado.replaceChildren(nome, usar);
+    } catch (erro) {
+      if (janela.open) resultado.textContent = erro.message || "Não foi possível buscar o cliente.";
+    } finally {
+      buscar.disabled = false;
+    }
+  };
+  input.focus();
+}
 
-  if (!cupom) {
-    alert("Cupom não encontrado.");
-
-    return;
+async function abrirCuponsDaParteUI(valor, clienteId, atual, aoSelecionar) {
+  const box = janelaProducaoOperacao("cupom-parte-comanda-ui", "Selecionar cupom");
+  box.classList.add("pagamento-cupom-lista-ui");
+  const janela = box.closest("dialog");
+  box.textContent = "Buscando cupons…";
+  try {
+    const lista = await lerComPrazoUI(
+      buscarCuponsElegiveisAtendente(valor, itensPagamentoSeparadoAtual, clienteId),
+    );
+    if (!janela.open) return;
+    box.textContent = lista.length ? "" : "Nenhum cupom disponível para este pagamento.";
+    const selecionar = (cupom) => {
+      janela.close();
+      aoSelecionar(cupom);
+    };
+    for (const opcao of lista) {
+      const cartao = document.createElement("article");
+      cartao.innerHTML = `<strong>${escaparOperacao(opcao.codigo)}</strong>
+        ${opcao.nome ? `<p>${escaparOperacao(opcao.nome)}</p>` : ""}
+        <p>Desconto ${moedaOperacao(opcao.descontoCalculado || 0)}</p>
+        <button type="button">Usar este cupom</button>`;
+      cartao.querySelector("button").onclick = () => selecionar(opcao);
+      box.append(cartao);
+    }
+    if (atual) {
+      const remover = document.createElement("button");
+      remover.type = "button";
+      remover.textContent = "Remover cupom";
+      remover.onclick = () => selecionar(null);
+      box.append(remover);
+    }
+  } catch {
+    if (janela.open) box.textContent = "Não foi possível buscar cupons. Feche e tente novamente.";
   }
-
-  cupomPagamentoSeparadoAtual = cupom;
-
-  await finalizarBeneficiosPagamentoSeparado(comandaId, valorOriginal, clienteId, clienteNome);
 }
 
-async function continuarSemCupomPagamentoSeparado(
-  comandaId,
-  valorOriginal,
-  clienteId,
-  clienteNome,
-) {
-  cupomPagamentoSeparadoAtual = null;
-
-  await finalizarBeneficiosPagamentoSeparado(comandaId, valorOriginal, clienteId, clienteNome);
-}
 async function finalizarBeneficiosPagamentoSeparado(
   comandaId,
   valorOriginal,
   clienteId,
   clienteNome,
+  continuar = () => true,
 ) {
   // =========================
   // CUPOM PRIMEIRO
@@ -7261,6 +7127,7 @@ async function finalizarBeneficiosPagamentoSeparado(
   // CONTEXTO DESTE PAGAMENTO
   // =========================
 
+  if (!continuar()) return;
   contextoPagamentoSeparadoAtual = {
     comandaId,
 
@@ -7288,127 +7155,6 @@ async function finalizarBeneficiosPagamentoSeparado(
   abrirFormaPagamentoSeparado(comandaId, valorFinal);
 }
 
-async function selecionarClientePagamentoSeparado(comandaId, total, clienteId) {
-  const docCliente = await db.collection("clientes").doc(clienteId).get();
-
-  if (!docCliente.exists) {
-    alert("Cliente não encontrado.");
-
-    return;
-  }
-
-  const cliente = docCliente.data();
-
-  await abrirBeneficiosPagamentoSeparado(
-    comandaId,
-
-    Number(total),
-
-    clienteId,
-
-    cliente.nome || cliente.nomeReal || "Cliente",
-  );
-}
-async function selecionarPagamentoSemConta(comandaId, total) {
-  await abrirBeneficiosPagamentoSeparado(
-    comandaId,
-
-    Number(total),
-
-    null,
-
-    null,
-  );
-}
-
-async function buscarClientePagamentoSeparado(comandaId, total) {
-  const input = document.getElementById("busca-cliente-separado");
-
-  const areaResultado = document.getElementById("resultado-cliente-separado");
-
-  if (!input || !areaResultado) {
-    return;
-  }
-
-  const busca = input.value.trim();
-
-  if (!busca) {
-    alert("Digite o telefone ou código.");
-
-    return;
-  }
-
-  let clienteDoc = null;
-
-  const telefone = busca.replace(/\D/g, "");
-
-  // =========================
-  // TELEFONE
-  // =========================
-
-  if (telefone.length >= 10) {
-    const doc = await db.collection("clientes").doc(telefone).get();
-
-    if (doc.exists) {
-      clienteDoc = doc;
-    }
-  }
-
-  // =========================
-  // CÓDIGO
-  // =========================
-
-  if (!clienteDoc) {
-    const snap = await db
-      .collection("clientes")
-      .where("codigoAtivacao", "==", busca)
-      .limit(1)
-      .get();
-
-    if (!snap.empty) {
-      clienteDoc = snap.docs[0];
-    }
-  }
-
-  if (!clienteDoc) {
-    areaResultado.innerHTML = `
-
-            <p>
-                ❌ Cliente não encontrado.
-            </p>
-
-        `;
-
-    return;
-  }
-
-  const cliente = clienteDoc.data();
-
-  areaResultado.innerHTML = `
-
-        <p>
-            👤 <strong>
-                ${cliente.nome || "Cliente"}
-            </strong>
-        </p>
-
-
-        <button
-            type="button"
-            onclick="
-                selecionarClientePagamentoSeparado(
-                    '${comandaId}',
-                    ${total},
-                    '${clienteDoc.id}'
-                )
-            "
-        >
-            ✅ Usar esta conta
-        </button>
-
-    `;
-}
-
 function abrirFormaPagamentoSeparado(comandaId, total) {
   const area = document.getElementById("area-fechamento-comanda");
 
@@ -7429,7 +7175,7 @@ function abrirFormaPagamentoSeparado(comandaId, total) {
         >
 
             👤 <strong>
-                ${contextoPagamentoSeparadoAtual.clienteNome}
+                ${escaparOperacao(contextoPagamentoSeparadoAtual.clienteNome)}
             </strong>
 
             <br><br>
@@ -7707,7 +7453,7 @@ ${htmlCliente}
         <br><br>
 
 
-        <button
+        <div class="pagamento-confirmacao-acoes-ui"><button
             type="button"
             onclick="
                 confirmarPagamentoSeparado(
@@ -7717,7 +7463,7 @@ ${htmlCliente}
             "
         >
             ✅ PAGO
-        </button>
+        </button></div>
 
     `;
 }
@@ -8312,8 +8058,6 @@ async function confirmarPagamentoSeparado(comandaId, total) {
 
   cupomPagamentoSeparadoAtual = null;
 
-  cuponsPagamentoSeparadoAtuais = [];
-
   // =========================
   // ATUALIZAR MESAS
   // =========================
@@ -8362,9 +8106,11 @@ function fecharComandaNaLista(areaDestinoId) {
 
   modoEditarItem = false;
 }
-document.addEventListener("DOMContentLoaded", async () => {
+async function montarEscutaChamadosMesaAtendente() {
   if (!document.getElementById("area-chamados-mesa-atendente")) return;
+  const versao = versaoListenerChamadosMesaAtendente;
   if (typeof inicializacaoEquipeProtegidaUI !== "undefined") await inicializacaoEquipeProtegidaUI;
+  if (versao !== versaoListenerChamadosMesaAtendente) return;
   if (document.body?.classList.contains("ambiente-local-pagina-ui")) return;
   if (
     typeof equipeProtegidaAtivaUI === "function" &&
@@ -8372,7 +8118,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     !perfilEquipeProtegidaUI
   )
     return;
-  iniciarListenerChamadosMesaAtendente();
+  tentarNovamenteChamadosMesaAtendente();
+}
+document.addEventListener("DOMContentLoaded", montarEscutaChamadosMesaAtendente);
+window.addEventListener("pagehide", encerrarListenerChamadosMesaAtendente);
+window.addEventListener("pageshow", (evento) => {
+  if (evento.persisted) montarEscutaChamadosMesaAtendente();
 });
 
 function atualizarAcoesItensComandaUI() {

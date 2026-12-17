@@ -82,7 +82,7 @@ function atualizarControleSomChamadosUI() {
   if (status)
     status.textContent =
       somChamadosAtendenteUI.conexao === false
-        ? "Conexão com os chamados interrompida. Recarregue o painel."
+        ? "Conexão com os chamados interrompida. Consulte Chamados para acompanhar."
         : somChamadosAtendenteUI.erro ||
           (somChamadosAtendenteUI.iniciando
             ? "Liberando o áudio…"

@@ -679,7 +679,7 @@ function criarServicoPedidoPublico({
       return { pedido, repetido: false };
     });
   }
-  async function titular(dados) {
+  async function conferirTitular(dados) {
     const pessoa = await identidade(dados.authorization);
     if (!pessoa) throw new ErroRecuperacao(401, "Entre na sua conta para continuar.");
     await consumirTentativa({
@@ -690,7 +690,19 @@ function criarServicoPedidoPublico({
     const doc = await db.collection("clientes").doc(pessoa.clienteId).get();
     if (!doc.exists || doc.data().authUid !== pessoa.uid)
       throw new ErroRecuperacao(403, "Confira o vínculo da sua conta antes de continuar.");
-    return pessoa;
+    return { pessoa, cliente: doc.data() };
+  }
+  async function titular(dados) {
+    return (await conferirTitular(dados)).pessoa;
+  }
+  async function clienteParaMesa(dados) {
+    const { pessoa, cliente } = await conferirTitular(dados);
+    return {
+      telefone: pessoa.clienteId,
+      authUid: pessoa.uid,
+      nome: cliente.nome,
+      avatar: cliente.avatar,
+    };
   }
   async function perfil(dados) {
     const pessoa = await titular(dados);
@@ -1008,6 +1020,7 @@ function criarServicoPedidoPublico({
       };
     },
     conferir: (dados) => processar({ ...dados, gravar: false }),
+    clienteParaMesa,
     salvar: (dados) => processar({ ...dados, gravar: true }),
     conferirRevisao: (dados) => processar({ ...dados, gravar: false, revisar: true }),
     revisar: (dados) => processar({ ...dados, gravar: true, revisar: true }),

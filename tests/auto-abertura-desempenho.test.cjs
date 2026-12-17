@@ -136,13 +136,16 @@ const tick = () => new Promise(setImmediate);
   });
   for (const nome of [
     "mostrarSessaoAutoatendimento",
+    "anteciparCardapioAutoUI",
     "carregarAdicionaisAutoatendimento",
     "carregarCardapioAutoatendimento",
   ])
     carregar(ctxCatalogo, "js/autoatendimento.js", nome);
+  ctxCatalogo.lerComPrazoUI = (promessa) => promessa;
+  ctxCatalogo.anteciparCardapioAutoUI();
   const catalogo = ctxCatalogo.mostrarSessaoAutoatendimento();
   await tick();
-  assert.deepEqual(consultasCatalogo, ["adicionais", "produtos"]);
+  assert.deepEqual(consultasCatalogo, ["produtos", "adicionais"]);
   assert.equal(
     renderizados.length,
     0,
@@ -168,6 +171,15 @@ const tick = () => new Promise(setImmediate);
     db.medidas.leiturasMinimas,
     4,
     "Mesa existente usa o documento da consulta sem reler o mesmo ID",
+  );
+  const visita = { mesa: 2, segredo: "a".repeat(64), nome: "Cliente Teste" };
+  const criada = await servico.iniciar(visita);
+  db.zerar();
+  assert.equal((await servico.iniciar(visita)).sessao.id, criada.sessao.id);
+  assert.equal(
+    db.medidas.leiturasMinimas,
+    6,
+    "Repetir o início não relê a mesa nem a configuração de uma visita já criada",
   );
   db.dados.set("mesas/duplicada", { numero: 2, ocupada: true });
   await assert.rejects(

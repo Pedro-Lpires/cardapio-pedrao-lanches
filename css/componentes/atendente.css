@@ -335,6 +335,79 @@ body:has(#central-operacao.central-etapa-modal:not([hidden]))::before {
   background: #183d2a;
   color: #c5ffdc;
 }
+.pagamento-escolha-comanda-ui,
+.pagamento-conta-escolhas-ui {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#area-fechamento-comanda :is(.pagamento-escolha-comanda-ui, .pagamento-conta-escolhas-ui) > button {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 7px;
+  white-space: normal;
+}
+.pagamento-confirmacao-acoes-ui {
+  display: flex;
+  justify-content: flex-end;
+}
+.pagamento-conta-beneficios-ui,
+.pagamento-valor-parte-ui,
+.pagamento-conta-busca-ui form,
+.pagamento-conta-busca-ui [data-resultado]:not(:empty),
+.pagamento-cupom-lista-ui {
+  display: grid;
+  gap: 12px;
+}
+.pagamento-valor-parte-ui {
+  margin-top: 14px;
+}
+.pagamento-valor-parte-ui input,
+.pagamento-conta-busca-ui input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px;
+  border: 1px solid #626262;
+  border-radius: 8px;
+  background: #222;
+  color: #fff;
+  font-size: 16px;
+}
+.pagamento-valor-parte-ui > button,
+.pagamento-conta-beneficios-ui > button,
+.pagamento-conta-busca-ui button,
+.pagamento-cupom-lista-ui button {
+  min-height: 44px;
+  justify-self: start;
+  margin: 0;
+}
+.pagamento-conta-beneficios-ui fieldset,
+.pagamento-cupom-lista-ui article {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #505050;
+  border-radius: 10px;
+}
+.pagamento-conta-beneficios-ui p {
+  margin: 0;
+}
+.pagamento-conta-beneficios-ui [data-nome-cliente],
+.pagamento-conta-beneficios-ui [data-cupom-escolhido],
+.pagamento-conta-busca-ui [data-resultado]:not(:empty) {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #262626;
+  overflow-wrap: anywhere;
+}
+.pagamento-conta-escolhas-ui [aria-pressed="false"] {
+  background: #313131;
+}
 /* Respiro entre a escolha de pagamento e o primeiro item selecionável. */
 .operacao-acoes.pagamento-separado-modos {
   margin-bottom: 16px;

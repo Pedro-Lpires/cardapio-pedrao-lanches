@@ -121,7 +121,7 @@ async function iniciarAutoatendimento() {
   // =========================
 
   if (typeof mesaProtegidaUI !== "undefined") {
-    if (await mesaProtegidaUI.ativo()) return iniciarMesaProtegidaUI(numeroMesa);
+    if ((await iniciarMesaProtegidaUI(numeroMesa)) !== false) return;
     if (typeof ambienteLocalSemServidorUI === "function" && ambienteLocalSemServidorUI()) {
       mostrarAmbienteLocalUI(area, "autoatendimento.html");
       return;
@@ -285,6 +285,7 @@ function mostrarIdentificacaoAutoatendimento() {
         </div>
 
     `;
+  anteciparCardapioAutoUI();
   return document.getElementById("nome-autoatendimento");
 }
 async function criarSessaoAutoatendimento(clienteSalvo = null) {
@@ -730,13 +731,26 @@ async function mostrarSessaoAutoatendimento(abaInicial) {
     document.getElementById("lista-auto-" + categoria).innerHTML =
       htmlCarregandoUI("Buscando cardápio…");
   }
-  const adicionaisProntos = carregarAdicionaisAutoatendimento();
-  await carregarCardapioAutoatendimento(adicionaisProntos);
+  const { adicionais, produtos } = anteciparCardapioAutoUI();
+  await carregarCardapioAutoatendimento(adicionais, produtos);
+}
+
+let cargaCardapioAutoUI;
+function anteciparCardapioAutoUI() {
+  if (cargaCardapioAutoUI?.expira > Date.now()) return cargaCardapioAutoUI;
+  const produtos = lerComPrazoUI(db.collection("produtos").where("ativo", "==", true).get());
+  const adicionais = carregarAdicionaisAutoatendimento();
+  const carga = { produtos, adicionais, expira: Date.now() + 30_000 };
+  cargaCardapioAutoUI = carga;
+  produtos.catch(() => {
+    if (cargaCardapioAutoUI === carga) cargaCardapioAutoUI = null;
+  });
+  return carga;
 }
 
 async function carregarAdicionaisAutoatendimento() {
   try {
-    const snap = await db.collection("adicionais").where("ativo", "==", true).get();
+    const snap = await lerComPrazoUI(db.collection("adicionais").where("ativo", "==", true).get());
 
     adicionaisAutoatendimento = [];
 
@@ -759,9 +773,9 @@ async function carregarAdicionaisAutoatendimento() {
     console.error("Erro ao carregar adicionais:", erro);
   }
 }
-async function carregarCardapioAutoatendimento(adicionaisProntos) {
+async function carregarCardapioAutoatendimento(adicionaisProntos, produtosProntos) {
   try {
-    const snap = await db.collection("produtos").where("ativo", "==", true).get();
+    const snap = await produtosProntos;
     // Os pedidos saem juntos, mas os cards só abrem com os acréscimos disponíveis.
     await adicionaisProntos;
 
@@ -2565,12 +2579,6 @@ async function confirmarEnvioPedidoAuto() {
     return;
   }
 
-  const confirmar = await confirmarOperacao("Enviar pedido ao chapeiro?");
-
-  if (!confirmar) {
-    return;
-  }
-
   // =========================
   // BOTÃO
   // EVITAR CLIQUE DUPLO
@@ -2579,6 +2587,7 @@ async function confirmarEnvioPedidoAuto() {
   const botao = document.querySelector(
     '#modal-resumo-auto button[onclick*="confirmarEnvioPedidoAuto"]',
   );
+  if (botao?.disabled) return;
 
   if (botao) {
     botao.disabled = true;
@@ -3016,7 +3025,7 @@ async function confirmarEnvioPedidoAuto() {
     if (botao) {
       botao.disabled = false;
 
-      botao.textContent = "🚀 Confirmar e enviar";
+      botao.textContent = "Enviar";
     }
   }
 }
@@ -4347,7 +4356,29 @@ async function voltarPagamentoMesaAntecipadoUI() {
   }
 }
 
-async function criarChamadoAutoatendimento(tipo) {
+let solicitacaoMesaEmAndamentoAutoUI = false;
+async function acompanharSolicitacaoMesaAutoUI(tipo, enviar) {
+  if (solicitacaoMesaEmAndamentoAutoUI) return false;
+  const concluir = iniciarCarregamentoUI(
+    tipo === "conta" ? "Solicitando a conta…" : "Chamando o atendente…",
+  );
+  solicitacaoMesaEmAndamentoAutoUI = true;
+  try {
+    return await enviar();
+  } catch {
+    mostrarAvisoUI("Não foi possível enviar a solicitação. Tente novamente.", "conferir");
+    return false;
+  } finally {
+    concluir();
+    solicitacaoMesaEmAndamentoAutoUI = false;
+  }
+}
+
+function criarChamadoAutoatendimento(tipo) {
+  return acompanharSolicitacaoMesaAutoUI(tipo, () => enviarChamadoAutoatendimento(tipo));
+}
+
+async function enviarChamadoAutoatendimento(tipo) {
   if (typeof mesaProtegidaUI !== "undefined" && (await mesaProtegidaUI.ativo()))
     return solicitarMesaProtegidaUI(tipo);
   if (!sessaoAutoatendimentoAtual) {
@@ -4577,11 +4608,16 @@ function obterJanelaChamadosAutoatendimento() {
 }
 
 async function chamarAtendenteMesaBloqueada() {
-  if (typeof mesaProtegidaUI !== "undefined" && (await mesaProtegidaUI.ativo())) {
-    if (await solicitarMesaProtegidaUI("atendente", true))
-      mostrarAvisoUI("Atendente chamado! Aguarde um momento.", "conferir");
-    return;
-  }
+  const enviado = await acompanharSolicitacaoMesaAutoUI(
+    "atendente",
+    enviarChamadoMesaBloqueadaAutoUI,
+  );
+  if (enviado) mostrarAvisoUI("Atendente chamado! Aguarde um momento.", "chamado");
+}
+
+async function enviarChamadoMesaBloqueadaAutoUI() {
+  if (typeof mesaProtegidaUI !== "undefined" && (await mesaProtegidaUI.ativo()))
+    return solicitarMesaProtegidaUI("atendente", true);
   try {
     // =========================
     // EVITAR CHAMADO DUPLICADO
@@ -4662,7 +4698,7 @@ async function chamarAtendenteMesaBloqueada() {
       criadoEmMs: agora.getTime(),
     });
 
-    alert("Atendente chamado! Aguarde um momento.");
+    return true;
   } catch (erro) {
     console.error("Erro ao chamar atendente:", erro);
 

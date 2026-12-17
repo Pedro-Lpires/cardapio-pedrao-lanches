@@ -6,10 +6,15 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
     tokens = [];
   let ativo = true,
     usuario = null,
-    credenciaisEsperadas = "omit";
+    credenciaisEsperadas = "omit",
+    conferenciasDisponibilidade = 0,
+    respostaAbertura;
   const factory = () =>
     criarMesaProtegidaUI({
-      ativo: async () => ativo,
+      ativo: async () => {
+        conferenciasDisponibilidade++;
+        return ativo;
+      },
       storage: {
         getItem: (k) => memoria.get(k),
         setItem: (k, v) => memoria.set(k, v),
@@ -36,6 +41,12 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
           opcoes.headers.Authorization,
           usuario && precisaConta ? "Bearer token-cliente" : undefined,
         );
+        if (d.acao === "abrir" && respostaAbertura)
+          return {
+            ok: false,
+            status: respostaAbertura.status,
+            json: async () => ({ erro: respostaAbertura.erro }),
+          };
         return {
           ok: true,
           json: async () =>
@@ -72,13 +83,22 @@ const { criarMesaProtegidaUI } = require("../js/mesa-protegida-ui.js");
   assert.equal(usuario.uid, "cliente", "Encerrar a visita não remove a conta lembrada");
   globalThis.firebaseConfigPreview = { projectId: "pedrao-lanches-preview" };
   credenciaisEsperadas = "same-origin";
+  const conferenciasAnteriores = conferenciasDisponibilidade;
   try {
     await ui.abrir(2);
+    assert.equal(await ui.ativo(), true);
+    assert.equal(conferenciasDisponibilidade, conferenciasAnteriores, "QR sem consulta preliminar");
   } finally {
     delete globalThis.firebaseConfigPreview;
+    credenciaisEsperadas = "omit";
   }
   ativo = false;
-  await assert.rejects(ui.estado(1));
+  const uiDesativada = factory();
+  respostaAbertura = { status: 503, erro: "O envio protegido ainda está em configuração." };
+  assert.equal(await uiDesativada.abrir(1), null, "API explicitamente desativada permite o legado");
+  await assert.rejects(uiDesativada.estado(1), /em configuração/);
+  respostaAbertura = { status: 503, erro: "Falha temporária." };
+  await assert.rejects(factory().abrir(1), /Falha temporária/);
   console.log(
     "PASS: credencial da visita persiste por mesa, token da visita fica separado do cliente e erro não cai no acesso legado.",
   );

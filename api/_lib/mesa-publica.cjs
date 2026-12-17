@@ -74,9 +74,8 @@ function criarServicoMesaPublica({
       throw new ErroRecuperacao(403, "Esta visita pertence a outra mesa.");
     const sessao = { ...s.data(), id: c.id },
       mr = db.collection("mesas").doc(sessao.mesaId);
-    const m = await t.get(mr),
-      cr = sessao.comandaId ? db.collection("comandas").doc(sessao.comandaId) : null;
-    const comanda = cr ? await t.get(cr) : null;
+    const cr = sessao.comandaId ? db.collection("comandas").doc(sessao.comandaId) : null;
+    const [m, comanda] = await Promise.all([t.get(mr), cr ? t.get(cr) : null]);
     const rascunhoExpirado =
       !sessao.pedidoEnviado && diaPedido(sessao.criadoEmMs) !== diaPedido(agora());
     const encerrada =
@@ -218,9 +217,11 @@ function criarServicoMesaPublica({
   }
   async function iniciar(d) {
     await limitar(d);
-    const c = credencial(d),
-      ref = await mesaRef(d.mesa);
-    const cliente = d.authorization ? (await pedidos.perfil(d)).cliente : null;
+    const c = credencial(d);
+    const [ref, cliente] = await Promise.all([
+      mesaRef(d.mesa),
+      d.authorization ? pedidos.clienteParaMesa(d) : null,
+    ]);
     const nome = String(cliente?.nome || d.nome || "").trim();
     if (!/^[\p{L}\p{M}\p{N} .'-]{2,100}$/u.test(nome))
       throw new ErroRecuperacao(400, "Informe como podemos te chamar.");
@@ -580,9 +581,12 @@ function criarServicoMesaPublica({
     return resposta(v);
   }
   async function chamar(d) {
-    await limitar(d);
+    numero(d.mesa);
     if (!["atendente", "conta"].includes(d.tipo))
       throw new ErroRecuperacao(400, "Escolha o tipo de chamado.");
+    if (!d.segredo && d.tipo === "conta")
+      throw new ErroRecuperacao(410, "Confira o atendimento desta mesa.");
+    await limitar(d);
     const refPublica = d.segredo ? null : await mesaRef(d.mesa);
     const novo = db.collection("chamadosMesa").doc();
     return db.runTransaction(async (t) => {

@@ -397,7 +397,11 @@ async function localTests() {
     "PASS: inclusão após pedido pronto preserva o concluído e envia apenas a diferença sem duplicar",
   );
   // Usa as funções reais da tela do atendente com um DOM mínimo.
-  const area = { innerHTML: "", scrollIntoView() {} };
+  const area = {
+    innerHTML: "",
+    scrollIntoView() {},
+    querySelector: () => ({ querySelector: () => ({}) }),
+  };
   context.document.getElementById = (id) => (id === "area-fechamento-comanda" ? area : null);
   vm.runInContext(fs.readFileSync("js/atendente.js", "utf8"), context);
   context.db = mockDb({
@@ -405,10 +409,10 @@ async function localTests() {
     "clientes/cliente": { nome: "Pedro" },
   });
   await context.abrirIdentificacaoPagamentoSeparado("identificacao", 15);
-  assert(area.innerHTML.includes("Continuar como"));
   assert(area.innerHTML.includes("Pedro"));
-  assert(area.innerHTML.includes("Continuar sem conta"));
+  assert(area.innerHTML.includes("Sem conta"));
   assert(area.innerHTML.includes("Usar outro cliente"));
+  assert(area.innerHTML.includes("Selecionar cupom"));
   context.db = mockDb({
     "comandas/sessao": { status: "Aberta", valorTotal: 30, sessaoAutoatendimentoId: "sessao" },
     "sessoesMesa/sessao": { clienteId: "cliente" },
@@ -417,7 +421,7 @@ async function localTests() {
   await context.abrirIdentificacaoPagamentoSeparado("sessao", 15);
   assert(area.innerHTML.includes("Maria"));
   console.log(
-    "PASS: três escolhas de cliente e recuperação da conta pela sessão do autoatendimento",
+    "PASS: cliente e cupom na mesma etapa, com recuperação da conta pela sessão do autoatendimento",
   );
 }
 module.exports = { context, mockDb, testarPagamentos, pagamento, patch };

@@ -141,9 +141,15 @@ const item = { produtoId: "bagunca", quantidade: 1, tipoCarne: "artesanal", prec
   assert.equal(novaVisita.sessao.pedidoEnviado, false);
   f = montar();
   const conta = { ...visita, authorization: "Bearer cliente" };
+  delete f.registros.get("clientes/65999999999").rankMensal;
   const criada = await f.mesas.iniciar(conta);
   assert.equal(criada.sessao.clienteAuthUid, "cliente");
   assert.equal(criada.sessao.clienteId, "65999999999");
+  assert.equal(
+    f.registros.get("clientes/65999999999").rankMensal,
+    undefined,
+    "Iniciar não importa o histórico de fidelidade",
+  );
   await assert.rejects(
     f.mesas.enviar({ ...visita, itens: [item], valorTotalEsperado: 25 }),
     (e) => e.status === 401,

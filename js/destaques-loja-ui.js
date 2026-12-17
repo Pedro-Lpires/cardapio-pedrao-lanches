@@ -208,21 +208,28 @@ async function atualizarDestaquesLojaUI(config) {
     if (versaoDestaquesLojaUI !== versao || !dados?.mostrar || !dados.itens?.length) return;
     const itens = dados.itens.slice(0, 10);
     box.innerHTML =
-      '<h2></h2><div class="destaques-controles"><button type="button" data-anterior aria-label="Banner anterior">‹</button><button type="button" data-banner><img alt=""></button><button type="button" data-proximo aria-label="Próximo banner">›</button></div>';
+      '<h2></h2><div class="destaques-controles"><button type="button" data-banner><img alt=""></button></div><nav class="destaques-paginacao" aria-label="Banners"></nav>';
     box.querySelector("h2").textContent = dados.titulo || "Destaques";
     const slide = box.querySelector("[data-banner]");
     const img = slide.querySelector("img");
-    const anterior = box.querySelector("[data-anterior]");
-    const proximo = box.querySelector("[data-proximo]");
-    anterior.hidden = proximo.hidden = itens.length === 1;
+    const paginacao = box.querySelector(".destaques-paginacao");
+    paginacao.hidden = itens.length === 1;
     const cache = new Map();
     let posicao = 0;
     let emCarga = 0;
     let toque;
-    let deslizou = false;
+    let deslizouEm = 0;
     let pausa = false;
-    const mostrar = async (delta = 0) => {
-      posicao = (posicao + delta + itens.length) % itens.length;
+    const botoes = itens.map((_, i) => {
+      const botao = document.createElement("button");
+      botao.type = "button";
+      botao.setAttribute("aria-label", `Ver banner ${i + 1} de ${itens.length}`);
+      botao.onclick = () => mostrar(i);
+      return botao;
+    });
+    paginacao.append(...botoes);
+    const mostrar = async (indice) => {
+      posicao = (indice + itens.length) % itens.length;
       const item = itens[posicao];
       const carga = ++emCarga;
       if (!cache.has(item.fotoId))
@@ -241,34 +248,45 @@ async function atualizarDestaquesLojaUI(config) {
       )
         return;
       img.src = src;
-      img.alt = `Banner ${posicao + 1} de ${itens.length}`;
-      slide.onclick = () => {
-        if (!deslizou) abrirDetalheDestaqueLojaUI(item, src, dados.titulo);
-        deslizou = false;
+      slide.setAttribute("aria-label", `Abrir banner ${posicao + 1} de ${itens.length}`);
+      botoes.forEach((botao, i) => botao.setAttribute("aria-current", String(i === posicao)));
+      slide.onclick = (e) => {
+        if (e.detail === 0 || Date.now() - deslizouEm >= 400)
+          abrirDetalheDestaqueLojaUI(item, src, dados.titulo);
       };
       box.hidden = false;
       if (informacoes) informacoes.hidden = true;
     };
-    anterior.onclick = () => mostrar(-1);
-    proximo.onclick = () => mostrar(1);
+    slide.onkeydown = (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      mostrar(posicao + (e.key === "ArrowLeft" ? -1 : 1));
+    };
     slide.ontouchstart = (e) => {
-      toque = e.touches[0].clientX;
-      deslizou = false;
+      toque = e.touches.length === 1 ? e.touches[0] : null;
+      deslizouEm = 0;
+    };
+    slide.ontouchcancel = () => {
+      toque = null;
     };
     slide.ontouchend = (e) => {
-      const dx = e.changedTouches[0].clientX - toque;
-      if (Math.abs(dx) >= 45) {
-        deslizou = true;
-        mostrar(dx < 0 ? 1 : -1);
+      if (!toque) return;
+      const fim = e.changedTouches[0];
+      const dx = fim.clientX - toque.clientX;
+      const dy = fim.clientY - toque.clientY;
+      toque = null;
+      if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy)) {
+        deslizouEm = Date.now();
+        mostrar(posicao + (dx < 0 ? 1 : -1));
       }
     };
-    box.onmouseenter = () => {
-      pausa = true;
+    box.onpointerenter = (e) => {
+      pausa = e.pointerType === "mouse";
     };
-    box.onmouseleave = () => {
+    box.onpointerleave = () => {
       pausa = false;
     };
-    await mostrar();
+    await mostrar(0);
     if (
       versaoDestaquesLojaUI !== versao ||
       itens.length === 1 ||
@@ -280,10 +298,11 @@ async function atualizarDestaquesLojaUI(config) {
         if (
           !pausa &&
           !document.hidden &&
-          !box.contains(document.activeElement) &&
+          (document.body.dataset.telaLoja || "inicio") === "inicio" &&
+          !box.querySelector(":focus-visible") &&
           !document.getElementById("detalhe-destaque-loja")
         )
-          mostrar(1);
+          mostrar(posicao + 1);
       },
       ([5, 10, 15, 20].includes(dados.tempo) ? dados.tempo : 5) * 1000,
     );
@@ -294,22 +313,35 @@ async function atualizarDestaquesLojaUI(config) {
 function abrirDetalheDestaqueLojaUI(item, src, titulo) {
   const box = janelaProducaoOperacao("detalhe-destaque-loja", titulo || "Destaque");
   box.classList.add("destaques-detalhe-loja");
-  const fechar = () => box.closest("dialog").close();
+  const janela = box.closest("dialog");
+  janela.classList.add("destaques-janela");
+  janela.querySelector(".ui-x").focus();
+  const fechar = () => janela.close();
+  const ampliar = document.createElement("button");
+  ampliar.type = "button";
+  ampliar.className = "destaque-foto";
+  ampliar.dataset.nome = titulo || "Destaque";
+  ampliar.setAttribute("aria-label", "Ampliar imagem do banner");
+  ampliar.onclick = () => abrirFotoProdutoUI(ampliar);
   const foto = document.createElement("img");
-  foto.alt = titulo || "Destaque";
+  foto.alt = "";
   foto.src = src;
+  ampliar.append(foto);
+  const descricao = document.createElement("div");
+  descricao.className = "destaque-descricao";
   const texto = document.createElement("p");
   texto.textContent = item.texto || "";
   const botao = document.createElement("button");
   botao.type = "button";
-  box.replaceChildren(foto);
-  if (texto.textContent) box.append(texto);
+  botao.className = "destaque-acao";
+  if (texto.textContent) descricao.append(texto);
   if (item.tipo === "cupom") {
     const codigo = document.createElement("strong");
+    codigo.className = "destaque-cupom";
     codigo.textContent = item.codigo;
     const ajuda = document.createElement("p");
     ajuda.textContent = "Cole o código no campo de cupom ao fechar o pedido.";
-    box.append(codigo, ajuda);
+    descricao.append(codigo, ajuda);
     botao.textContent = "Copiar código";
     botao.onclick = async () => {
       try {
@@ -326,7 +358,7 @@ function abrirDetalheDestaqueLojaUI(item, src, titulo) {
       ? "Abra o item para escolher suas opções."
       : "Este item vem pronto. Você pode mudar a quantidade no carrinho.";
     if (!item.personalizar) ajuda.className = "destaque-sem-edicao";
-    box.append(ajuda);
+    descricao.append(ajuda);
     botao.textContent = item.personalizar ? "Personalizar item" : "Adicionar ao carrinho";
     if (!produto || produto.esgotado) {
       botao.disabled = true;
@@ -346,7 +378,10 @@ function abrirDetalheDestaqueLojaUI(item, src, titulo) {
     };
   } else {
     botao.textContent = "Entendi";
+    botao.classList.add("destaque-entendi");
     botao.onclick = fechar;
   }
+  box.replaceChildren(ampliar);
+  if (descricao.childElementCount) box.append(descricao);
   box.append(botao);
 }

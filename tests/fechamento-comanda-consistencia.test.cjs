@@ -3,7 +3,14 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const { mockDb } = require("./operacao.test.cjs");
 const { exigePagamentoAntecipadoLojaUI } = require("../js/loja-regras.js");
-const area = { style: {}, innerHTML: "", scrollIntoView() {} };
+const campos = new Map();
+const tela = {
+  querySelector(seletor) {
+    if (!campos.has(seletor)) campos.set(seletor, {});
+    return campos.get(seletor);
+  },
+};
+const area = { style: {}, innerHTML: "", scrollIntoView() {}, querySelector: () => tela };
 const ctx = vm.createContext({
   console,
   document: { addEventListener() {}, getElementById: () => area },
@@ -152,11 +159,8 @@ for (const modo of ["normal", "opcional", "online_dinheiro", "somente_online"])
   assert.match(resumo, /Saldo antes dos benefícios:[\s\S]*40\.00/);
   assert.match(resumo, /Valor a pagar após bônus:[\s\S]*30\.00/);
   await ctx.abrirPagamentoTudoJunto("c1");
-  assert.equal(
-    ctx.cuponsPagamentoSeparadoAtuais.length,
-    0,
-    "cupom de produto não aparece no saldo por valor",
-  );
+  assert.match(area.innerHTML, /Sem conta[\s\S]*Usar outro cliente[\s\S]*Selecionar cupom/);
+  assert.doesNotMatch(area.innerHTML, /COCA200/);
   assert.match(area.innerHTML, /A pagar sem cupom:[\s\S]*30\.00/);
   let final;
   ctx.abrirFormaPagamentoSeparado = (id, valor) => (final = valor);

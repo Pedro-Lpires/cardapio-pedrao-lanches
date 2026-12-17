@@ -1,54 +1,67 @@
 .destaques-loja {
   width: min(100% - 28px, 760px);
-  margin: 12px auto;
+  margin: clamp(16px, 5vw, 24px) auto 12px;
 }
 .destaques-loja h2 {
   margin: 0 0 8px;
   font-size: 1rem;
 }
 .destaques-controles {
-  position: relative;
   border-radius: 12px;
-  overflow: hidden;
   background: #202020;
 }
 .destaques-controles [data-banner] {
   display: block;
   width: 100%;
+  overflow: hidden;
   margin: 0;
   padding: 0;
   border: 0;
+  border-radius: inherit;
   background: transparent;
   touch-action: pan-y;
 }
 .destaques-controles img {
   display: block;
   width: 100%;
-  height: clamp(104px, 34vw, 210px);
-  object-fit: contain;
+  height: clamp(148px, 49vw, 280px);
+  object-fit: cover;
 }
-.destaques-controles [data-anterior],
-.destaques-controles [data-proximo] {
-  position: absolute;
-  z-index: 1;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 44px;
-  min-height: 44px;
+.destaques-paginacao {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 4px 0 0;
+}
+.destaques-paginacao button {
+  display: grid;
+  place-items: center;
+  width: clamp(25px, 7vw, 34px);
+  min-height: 32px;
+  margin: 0;
   padding: 0;
-  border: 1px solid #888;
-  border-radius: 50%;
-  background: #181818e8;
-  color: #fff;
-  font-size: 23px;
-  line-height: 1;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
 }
-.destaques-controles [data-anterior] {
-  left: 6px;
+.destaques-paginacao button::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #878787;
+  content: "";
 }
-.destaques-controles [data-proximo] {
-  right: 6px;
+.destaques-paginacao button[aria-current="true"]::before {
+  width: 15px;
+  background: #ff384b;
 }
+.destaques-loja button:focus-visible,
+.destaques-detalhe-loja button:focus-visible {
+  outline: 2px solid #ff8f89;
+  outline-offset: 2px;
+}
+body[data-tela-loja]:not([data-tela-loja="inicio"]) .destaques-loja,
 .destaques-loja [hidden],
 .destaques-loja[hidden],
 .info-rapida-loja[hidden],
@@ -57,19 +70,68 @@
 }
 .destaques-detalhe-loja {
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
-.destaques-detalhe-loja img {
-  width: 100%;
-  max-height: 55vh;
-  object-fit: contain;
-  background: #202020;
+.destaques-janela .suporte-admin-cabecalho {
+  justify-content: center;
+  min-height: 62px;
+  padding: 12px 55px;
+  text-align: center;
+}
+.destaques-janela .suporte-admin-cabecalho h3 {
+  overflow-wrap: anywhere;
+}
+.destaques-janela .suporte-admin-cabecalho .suporte-voltar {
+  display: none;
+}
+.destaques-janela .suporte-admin-cabecalho .ui-x {
+  width: 44px;
+  height: 44px;
+  top: 8px;
+  right: 8px;
+}
+.destaques-detalhe-loja .destaque-foto {
+  justify-self: center;
+  width: min(100%, 270px);
+  padding: 0;
+  border: 0;
   border-radius: 10px;
+  background: #242020;
+  cursor: zoom-in;
+}
+.destaque-foto img {
+  display: block;
+  width: 100%;
+  height: min(28dvh, 175px);
+  object-fit: contain;
+  border-radius: inherit;
+}
+.destaque-descricao {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #433638;
+  border-radius: 10px;
+  background: #292224;
 }
 .destaques-detalhe-loja p {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.destaque-cupom {
+  display: block;
+  padding: 10px;
+  border: 1px dashed #e7818c;
+  border-radius: 8px;
+  background: #46232a;
+  color: #fff;
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 .destaques-detalhe-loja button,
 .destaques-admin-loja button,
@@ -78,9 +140,13 @@
   .suporte-voltar {
   min-height: 44px;
 }
-.destaques-detalhe-loja button {
-  justify-self: start;
+.destaques-detalhe-loja .destaque-acao {
+  justify-self: center;
   max-width: 100%;
+}
+.destaques-detalhe-loja .destaque-entendi {
+  width: 50%;
+  min-width: 96px;
 }
 .destaque-sem-edicao {
   color: #ff8f89;
@@ -96,6 +162,19 @@
   padding: 12px;
   border: 1px solid #595959;
   border-radius: 10px;
+}
+.destaques-admin-loja .loja-check:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.destaques-admin-loja .loja-check input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #ed0017;
 }
 .destaques-admin-loja input:not([type="checkbox"]),
 .destaques-admin-loja select,

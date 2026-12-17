@@ -199,15 +199,30 @@ const conta = { id: "b", tipo: "conta", mesaNumero: 6, criadoEmMs: 30 };
   const fonte = fs.readFileSync("js/atendente.js", "utf8");
   vm.runInContext(
     fonte.slice(
-      fonte.indexOf("function iniciarListenerChamadosMesaAtendente("),
+      fonte.indexOf("function encerrarListenerChamadosMesaAtendente("),
       fonte.indexOf("function atualizarContadorChamadosMesa("),
     ),
     ctx,
   );
   let assinatura,
+    falhaAssinatura,
     assinaturas = 0,
     paradas = 0;
-  ctx.listenerChamadosMesaAtendente = null;
+  const tentativas = new Map();
+  let timer = 0;
+  ctx.setTimeout = (fn, atraso) => {
+    tentativas.set(++timer, { fn, atraso });
+    return timer;
+  };
+  ctx.clearTimeout = (id) => tentativas.delete(id);
+  ctx.console = { error() {} };
+  Object.assign(ctx, {
+    listenerChamadosMesaAtendente: null,
+    versaoListenerChamadosMesaAtendente: 0,
+    repetirListenerChamadosMesaAtendente: null,
+    tentativasListenerChamadosMesaAtendente: 0,
+    falhaListenerChamadosMesaAtendente: "",
+  });
   ctx.obterJanelaAtualPedidosAtendente = () => ({ inicioMs: 100, fimMs: 1000 });
   ctx.atualizarContadorChamadosMesa = () => {};
   ctx.db = {
@@ -218,9 +233,10 @@ const conta = { id: "b", tipo: "conta", mesaNumero: 6, criadoEmMs: 30 };
           assert.equal(campo, "status");
           assert.equal(valor, "aberto");
           return {
-            onSnapshot: (fn) => {
+            onSnapshot: (fn, erro) => {
               assinaturas++;
               assinatura = fn;
+              falhaAssinatura = erro;
               return () => paradas++;
             },
           };
@@ -244,8 +260,27 @@ const conta = { id: "b", tipo: "conta", mesaNumero: 6, criadoEmMs: 30 };
   ctx.iniciarListenerChamadosMesaAtendente();
   assert.equal(assinaturas, 2);
   assert.equal(paradas, 1);
+  const assinaturaEncerrada = assinatura;
+  falhaAssinatura({ code: "unavailable" });
+  assert.match(ctx.falhaListenerChamadosMesaAtendente, /Reconectando/);
+  assert.equal(paradas, 2);
+  const [reconectar] = tentativas.values();
+  assert.equal(reconectar.atraso, 2000);
+  reconectar.fn();
+  assert.equal(assinaturas, 3);
+  assinaturaEncerrada({ forEach: () => assert.fail("Callback antigo alterou o painel") });
+  assinatura({ forEach() {} });
+  assert.equal(ctx.falhaListenerChamadosMesaAtendente, "");
+  falhaAssinatura({ code: "permission-denied" });
+  assert.match(ctx.falhaListenerChamadosMesaAtendente, /Entre novamente/);
+  assert.equal(tentativas.size, 0, "Sessão inválida não entra em ciclo de reconexão");
+  ctx.tentarNovamenteChamadosMesaAtendente();
+  assert.equal(assinaturas, 4);
+  falhaAssinatura({ code: "unavailable" });
+  ctx.encerrarListenerChamadosMesaAtendente();
+  assert.equal(tentativas.size, 0, "Fechar o painel cancela a próxima tentativa");
   console.log(
-    "PASS: sino pede Sim/Não, pausa e bloqueio visíveis, três sons distintos, prévia independente, escolha salva, chamados ocultos, deduplicação e listener único.",
+    "PASS: sino pede Sim/Não, pausa e bloqueio visíveis, três sons, deduplicação, listener único e reconexão sem F5.",
   );
 })().catch((e) => {
   console.error(e);

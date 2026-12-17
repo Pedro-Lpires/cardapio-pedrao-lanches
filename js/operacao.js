@@ -166,7 +166,6 @@ async function abrirPagamentoSaldoJuntoUI(id, comanda) {
     },
   ];
   cupomPagamentoSeparadoAtual = null;
-  cuponsPagamentoSeparadoAtuais = [];
   await abrirBeneficiosPagamentoSeparado(
     id,
     saldo,
@@ -182,9 +181,9 @@ async function abrirPagamentoSeparadoPorValor(id) {
   document.getElementById("area-fechamento-comanda").innerHTML = `
         <button type="button" onclick="abrirPagamentoSeparado('${escaparOperacao(id)}')">Voltar para itens</button>
         <p>Saldo pendente: <strong>${moedaOperacao(saldo)}</strong></p>
-        <label for="valor-parte-comanda">Valor que esta pessoa vai pagar</label>
+        <div class="pagamento-valor-parte-ui"><label for="valor-parte-comanda">Valor que esta pessoa vai pagar</label>
         <input id="valor-parte-comanda" type="text" inputmode="decimal" placeholder="15,00" autocomplete="off">
-        <button type="button" onclick="continuarPagamentoPorValor('${escaparOperacao(id)}')">Continuar para pagamento</button>`;
+        <button type="button" onclick="continuarPagamentoPorValor('${escaparOperacao(id)}')">Continuar para pagamento</button></div>`;
   document.getElementById("valor-parte-comanda").focus();
 }
 function lerValorOperacao(texto) {
@@ -218,8 +217,7 @@ async function continuarPagamentoPorValor(id) {
     },
   ];
   cupomPagamentoSeparadoAtual = null;
-  cuponsPagamentoSeparadoAtuais = [];
-  await abrirIdentificacaoPagamentoSeparado(id, valor);
+  await abrirIdentificacaoPagamentoSeparado(id, valor, doc.data());
 }
 function tiposCarneProdutoOperacao(produto) {
   const categoria = String(produto.categoria || "").toLowerCase();

@@ -177,17 +177,6 @@ function organizarFechamentoUI() {
       linha.append(titulo, misto);
     }
   }
-  const campo = area.querySelector("#busca-cliente-separado");
-  if (campo && !campo.closest(".pagamento-busca-linha-ui")) {
-    const box = campo.parentElement;
-    const buscar = box.querySelector("button");
-    const linha = document.createElement("div");
-    linha.className = "pagamento-busca-linha-ui";
-    campo.before(linha);
-    linha.append(campo);
-    if (buscar) linha.append(buscar);
-    box.querySelectorAll(":scope > br,:scope > hr").forEach((el) => el.remove());
-  }
   area.querySelectorAll('[id^="qtd-pagamento-item-"]').forEach((span) => {
     if (span.closest(".pagamento-quantidade-ui")) return;
     const menos = span.previousElementSibling,
@@ -210,15 +199,14 @@ document.addEventListener("DOMContentLoaded", () => {
     window.alternarPagamentoMistoSeparado = () =>
       abrirPagamentoMistoJanelaUI("area-pagamento-misto-separado");
   for (const nome of [
+    "abrirFechamentoComanda",
     "abrirPagamentoTudoJunto",
     "abrirPagamentoSeparado",
     "abrirPagamentoSeparadoPorValor",
     "abrirIdentificacaoPagamentoSeparado",
     "abrirBeneficiosPagamentoSeparado",
     "abrirFormaPagamentoSeparado",
-    "buscarClientePagamentoSeparado",
     "selecionarCupomPagamentoAtendente",
-    "selecionarCupomPagamentoSeparado",
     "removerCupomPagamentoAtendente",
   ]) {
     const original = window[nome];

@@ -10,7 +10,9 @@ function criarMesaProtegidaUI({
   const memoria = new Map(),
     chave = (n) => "pedrao-visita-v1:" + n;
   const envios = new Map();
-  let aberturaAgrupada = true;
+  let aberturaAgrupada = true,
+    aberturaConfirmada = false;
+  const ativoMesa = () => (aberturaConfirmada ? Promise.resolve(true) : ativo());
   function segredo(n, criar = false) {
     let v = memoria.get(n);
     if (!v) {
@@ -38,31 +40,43 @@ function criarMesaProtegidaUI({
       }, reject);
     });
   }
-  async function chamar(acao, n, extras = {}, comSegredo = true) {
-    if (!(await ativo())) throw Error("O atendimento protegido ainda está em configuração.");
-    // Estas duas consultas usam somente a mesa/credencial de visita, sem conta.
+  async function chamar(acao, n, extras = {}, comSegredo = true, abrirDireto = false) {
+    if (!abrirDireto && !(await ativoMesa()))
+      throw Error("O atendimento protegido ainda está em configuração.");
+    // Essas ações usam somente a mesa ou a credencial da visita.
     const usuario = ["abrir", "estado", "retomar", "minhaMesa", "prepararConta", "chamar"].includes(
       acao,
     )
       ? null
       : await usuarioAtual();
-    const r = await fetchHttp("/api/mesa-publica", {
-      method: "POST",
-      cache: "no-store",
-      credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
-      referrerPolicy: "no-referrer",
-      headers: {
-        "Content-Type": "application/json",
-        ...(usuario ? { Authorization: "Bearer " + (await usuario.getIdToken()) } : {}),
-      },
-      body: JSON.stringify({
-        acao,
-        mesa: n,
-        ...(comSegredo ? { segredo: segredo(n) } : {}),
-        ...extras,
-      }),
-    });
-    const d = await r.json();
+    const token = await usuario?.getIdToken();
+    let r, d;
+    try {
+      r = await fetchHttp("/api/mesa-publica", {
+        method: "POST",
+        cache: "no-store",
+        credentials: globalThis.firebaseConfigPreview ? "same-origin" : "omit",
+        referrerPolicy: "no-referrer",
+        signal: globalThis.AbortSignal?.timeout?.(15000),
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: JSON.stringify({
+          acao,
+          mesa: n,
+          ...(comSegredo ? { segredo: segredo(n) } : {}),
+          ...extras,
+        }),
+      });
+      d = await r.json();
+    } catch (e) {
+      if (r?.status === 404)
+        throw Object.assign(Error("Atendimento indisponível."), { status: 404 });
+      if (e.name === "TimeoutError" || e.name === "AbortError")
+        throw Error("A conexão com a mesa demorou. Tente novamente.");
+      throw Error("Não foi possível conferir a mesa. Verifique sua conexão e tente novamente.");
+    }
     if (!r.ok)
       throw Object.assign(Error(d.erro || "Não foi possível conferir o atendimento."), {
         status: r.status,
@@ -71,19 +85,36 @@ function criarMesaProtegidaUI({
     return d;
   }
   return {
-    ativo,
+    ativo: ativoMesa,
     async abrir(n) {
       if (aberturaAgrupada) {
         try {
-          return await chamar("abrir", n);
+          const dados = await chamar("abrir", n, {}, true, true);
+          aberturaConfirmada = true;
+          return dados;
         } catch (e) {
-          if (e.status !== 400 || e.message !== "Ação inválida.") throw e;
+          if (e.status !== 400 || e.message !== "Ação inválida.") {
+            // APIs legadas ou desligadas ainda precisam da conferência do checkout
+            // antes de autorizar o acesso direto ao Firebase.
+            if (
+              (e.status === 404 ||
+                (e.status === 503 &&
+                  e.message === "O envio protegido ainda está em configuração.")) &&
+              !(await ativo())
+            )
+              return null;
+            throw e;
+          }
           aberturaAgrupada = false;
         }
       }
       // Compatibilidade durante a publicação, enquanto a API antiga ainda responde.
-      const mesa = await chamar("estado", n, {}, false);
-      const visita = segredo(n) ? await chamar("retomar", n) : { sessao: null };
+      if (!(await ativoMesa())) return null;
+      const [mesa, visita] = await Promise.all([
+        chamar("estado", n, {}, false, true),
+        segredo(n) ? chamar("retomar", n, {}, true, true) : { sessao: null },
+      ]);
+      aberturaConfirmada = true;
       return { ...mesa, ...visita };
     },
     estado: (n) => chamar("estado", n, {}, false),
@@ -133,6 +164,7 @@ function bancoVisitaMesaUI() {
 }
 async function iniciarMesaProtegidaUI(numero) {
   const dados = await mesaProtegidaUI.abrir(numero);
+  if (!dados) return false;
   globalThis.precosProdutosMesaUI = dados.precosProdutos;
   mesaAutoatendimentoAtual = dados.mesa;
   mesaAutoatendimentoId = dados.mesa.id;
@@ -159,9 +191,19 @@ async function iniciarMesaProtegidaUI(numero) {
 let iniciandoSessaoMesaProtegidaUI = false;
 async function criarSessaoMesaProtegidaUI(nome) {
   if (iniciandoSessaoMesaProtegidaUI) return;
+  nome = String(nome || "").trim();
+  if (!/^[\p{L}\p{M}\p{N} .'-]{2,100}$/u.test(nome)) {
+    mostrarAvisoUI("Informe como podemos te chamar.", "conferir");
+    return;
+  }
   iniciandoSessaoMesaProtegidaUI = true;
   const botao = document.getElementById("btn-comecar-auto");
-  if (botao) botao.disabled = true;
+  const textoBotao = botao?.textContent;
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = "Iniciando atendimento…";
+    botao.setAttribute("aria-busy", "true");
+  }
   try {
     const r = await mesaProtegidaUI.iniciar(mesaAutoatendimentoAtual.numero, nome);
     if (r.sessaoEncerrada) return mostrarAtendimentoEncerradoAutoUI();
@@ -172,7 +214,11 @@ async function criarSessaoMesaProtegidaUI(nome) {
     mostrarAvisoUI(e.message, "conferir");
   } finally {
     iniciandoSessaoMesaProtegidaUI = false;
-    if (botao) botao.disabled = false;
+    if (botao) {
+      botao.disabled = false;
+      botao.textContent = textoBotao;
+      botao.removeAttribute("aria-busy");
+    }
   }
 }
 let enviandoMesaProtegidaUI = false;
@@ -187,22 +233,16 @@ async function enviarMesaProtegidaUI() {
   if (b) b.disabled = true;
   try {
     const antecipado = sessaoAutoatendimentoAtual.pagamentoAntecipado;
-    if (
-      !antecipado &&
-      !(await confirmarOperacao(
-        antecipado ? "Conferir o pedido e seguir para o pagamento?" : "Enviar pedido ao chapeiro?",
-      ))
-    )
-      return;
     concluirCarregamento = iniciarCarregamentoUI(
       antecipado ? "Preparando o pagamento do pedido…" : "Enviando seu pedido para a cozinha…",
     );
-    if (antecipado) await carregarPagamentoMesaUI();
-    if (sessaoAutoatendimentoAtual.editandoPagamento)
+    if (sessaoAutoatendimentoAtual.editandoPagamento) {
+      await carregarPagamentoMesaUI();
       await chamarPagamentoOnlineUI(
         "trocarCobranca",
         mesaProtegidaUI.credencialPagamento(Number(sessaoAutoatendimentoAtual.mesaNumero)),
       );
+    }
     const r = await mesaProtegidaUI[
       sessaoAutoatendimentoAtual.editandoPagamento ? "revisar" : "enviar"
     ](
@@ -213,9 +253,11 @@ async function enviarMesaProtegidaUI() {
     sessaoAutoatendimentoAtual = r.sessao;
     carrinhoAutoatendimento = [];
     atualizarCarrinhoAuto();
+    concluirCarregamento();
     fecharResumoPedidoAuto();
     mostrarPosPedidoAutoatendimento();
   } catch (e) {
+    concluirCarregamento();
     if (e.status === 410) mostrarAtendimentoEncerradoAutoUI();
     mostrarAvisoUI(e.message, "conferir");
   } finally {

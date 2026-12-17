@@ -1742,6 +1742,7 @@ function abrirTela(nome) {
 
   const tela = document.getElementById(`tela-${nome}`);
   if (tela) tela.classList.add("ativa");
+  document.body.dataset.telaLoja = nome;
 
   atualizarCarrinho();
 
