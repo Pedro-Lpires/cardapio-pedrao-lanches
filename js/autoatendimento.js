@@ -93,7 +93,8 @@ async function iniciarAutoatendimento() {
   if (!area) {
     return;
   }
-  area.innerHTML = htmlCarregandoUI("Abrindo sua mesa…");
+  if (!document.getElementById("identificacao-auto"))
+    area.innerHTML = htmlCarregandoUI("Abrindo sua mesa…");
 
   // =========================
   // PEGAR MESA DA URL
@@ -235,58 +236,13 @@ async function recuperarSessaoAutoatendimento() {
   return recuperarSessaoDaMesaAutoUI();
 }
 function mostrarIdentificacaoAutoatendimento() {
-  const area = document.getElementById("area-autoatendimento");
-
-  if (!area) {
-    return;
-  }
-
-  area.innerHTML = `
-
-        <div class="auto-identificacao-ui">
-
-            <h2>
-                🍔 Pedrão Lanches
-            </h2>
-
-            <div class="auto-identificacao-mago-ui" aria-hidden="true">
-                <img src="images/personagens-pedrao/ui/mago-identificacao-qr.webp" width="420" height="286" alt="" decoding="async">
-            </div>
-
-            <h3>
-                Mesa ${mesaAutoatendimentoAtual.numero}
-            </h3>
-
-
-            <label for="nome-autoatendimento">
-                Como podemos te chamar?
-            </label>
-
-
-            <input
-                type="text"
-                id="nome-autoatendimento"
-                maxlength="40"
-                placeholder="Seu nome"
-                autocomplete="off"
-            >
-
-
-            <button
-                type="button"
-                id="btn-comecar-auto"
-                onclick="
-                    criarSessaoAutoatendimento()
-                "
-            >
-                Começar pedido
-            </button>
-
-        </div>
-
-    `;
+  const entrada = exibirFormularioMesaUI(
+    mesaAutoatendimentoAtual.numero,
+    criarSessaoAutoatendimento,
+  );
+  if (!entrada) return;
   anteciparCardapioAutoUI();
-  return document.getElementById("nome-autoatendimento");
+  return entrada;
 }
 async function criarSessaoAutoatendimento(clienteSalvo = null) {
   if (typeof mesaProtegidaUI !== "undefined" && (await mesaProtegidaUI.ativo()))

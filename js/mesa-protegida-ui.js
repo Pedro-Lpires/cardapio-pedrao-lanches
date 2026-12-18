@@ -12,7 +12,8 @@ function criarMesaProtegidaUI({
   const envios = new Map();
   let aberturaAgrupada = true,
     aberturaConfirmada = false,
-    autenticacaoPendente = null;
+    autenticacaoPendente = null,
+    primeiraAbertura;
   const ativoMesa = () => (aberturaConfirmada ? Promise.resolve(true) : ativo());
   function segredo(n, criar = false) {
     let v = memoria.get(n);
@@ -41,7 +42,7 @@ function criarMesaProtegidaUI({
       }, reject);
     });
   }
-  async function chamar(acao, n, extras = {}, comSegredo = true, abrirDireto = false) {
+  async function consultar(acao, n, extras = {}, comSegredo = true, abrirDireto = false) {
     if (!abrirDireto && !(await ativoMesa()))
       throw Error("O atendimento protegido ainda está em configuração.");
     // Essas ações usam somente a mesa ou a credencial da visita.
@@ -82,6 +83,9 @@ function criarMesaProtegidaUI({
       throw Object.assign(Error(d.erro || "Não foi possível conferir o atendimento."), {
         status: r.status,
       });
+    return d;
+  }
+  async function autorizarVisita(d, acao) {
     if (d.token) {
       const autenticar = () => autenticarVisita(d.token, d.visitaUid);
       if (acao === "enviar") {
@@ -100,13 +104,24 @@ function criarMesaProtegidaUI({
     }
     return d;
   }
+  async function chamar(...args) {
+    return autorizarVisita(await consultar(...args), args[0]);
+  }
   return {
     ativo: ativoMesa,
     autenticacaoParaAcompanhar: () => autenticacaoPendente,
+    anteciparAbertura(n) {
+      primeiraAbertura ??= { numero: n, resposta: consultar("abrir", n, {}, true, true) };
+      return primeiraAbertura.resposta;
+    },
     async abrir(n) {
       if (aberturaAgrupada) {
+        const antecipada = primeiraAbertura?.numero === n ? primeiraAbertura.resposta : null;
+        primeiraAbertura = undefined;
         try {
-          const dados = await chamar("abrir", n, {}, true, true);
+          const dados = antecipada
+            ? await autorizarVisita(await antecipada, "abrir")
+            : await chamar("abrir", n, {}, true, true);
           aberturaConfirmada = true;
           return dados;
         } catch (e) {
@@ -175,6 +190,49 @@ function criarMesaProtegidaUI({
     },
   };
 }
+
+function exibirFormularioMesaUI(numero, iniciar) {
+  const area = document.getElementById("area-autoatendimento");
+  const modelo = document.getElementById("modelo-identificacao-auto");
+  if (!area || !modelo) return null;
+  let formulario = area.querySelector("#identificacao-auto");
+  if (!formulario) {
+    formulario = modelo.content.firstElementChild.cloneNode(true);
+    formulario.querySelector("h3").textContent = `Mesa ${numero}`;
+    area.replaceChildren(formulario);
+  }
+  const botao = formulario.querySelector("button");
+  if (iniciar) {
+    formulario.onsubmit = (evento) => {
+      evento.preventDefault();
+      iniciar();
+    };
+    if (botao.disabled) {
+      botao.disabled = false;
+      botao.textContent = "Começar pedido";
+      formulario.requestSubmit();
+    }
+  } else {
+    const aguardar = (evento) => {
+      evento.preventDefault();
+      if (botao.disabled) return;
+      botao.disabled = true;
+      botao.textContent = "Preparando o cardápio…";
+      setTimeout(() => {
+        if (!formulario.isConnected || formulario.onsubmit !== aguardar) return;
+        botao.disabled = false;
+        botao.textContent = "Tentar novamente";
+        formulario.onsubmit = (e) => {
+          e.preventDefault();
+          location.reload();
+        };
+      }, 12000);
+    };
+    formulario.onsubmit = aguardar;
+  }
+  return formulario.querySelector("input");
+}
+
 let appVisitaMesaProtegidaUI = null;
 function bancoVisitaMesaUI() {
   return appVisitaMesaProtegidaUI ? appVisitaMesaProtegidaUI.firestore() : db;
@@ -321,7 +379,14 @@ else {
     } catch {}
   }
   window.mesaProtegidaUI = criarMesaProtegidaUI({
-    authCliente: typeof firebase.auth === "function" ? firebase.auth() : {},
+    authCliente: {
+      get currentUser() {
+        return firebase.auth().currentUser;
+      },
+      onAuthStateChanged(...args) {
+        return firebase.auth().onAuthStateChanged(...args);
+      },
+    },
     ativo: () => checkoutProtegidoUI.ativo(),
     storage,
     autenticarVisita: async (token, uid) => {
@@ -335,4 +400,25 @@ else {
       }
     },
   });
+  const numeroMesaInicial = Number(new URLSearchParams(location.search).get("mesa"));
+  if (Number.isInteger(numeroMesaInicial) && numeroMesaInicial >= 1 && numeroMesaInicial <= 20) {
+    window.mesaProtegidaUI
+      .anteciparAbertura(numeroMesaInicial)
+      .then((dados) => {
+        if (
+          dados.mesa?.numero !== numeroMesaInicial ||
+          dados.sessao ||
+          dados.sessaoEncerrada ||
+          dados.rascunhoExpirado ||
+          (dados.mesa.ocupada && !dados.pagamentoAntecipado)
+        )
+          return;
+        const exibir = () => exibirFormularioMesaUI(numeroMesaInicial);
+        if (document.getElementById("modelo-identificacao-auto")) exibir();
+        else document.addEventListener("readystatechange", exibir, { once: true });
+      })
+      .catch(() => {
+        // O fluxo principal usa a mesma resposta, inclusive no fallback compatível.
+      });
+  }
 }

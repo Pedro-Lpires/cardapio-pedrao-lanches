@@ -35,11 +35,57 @@ const tick = () => new Promise(setImmediate);
       return { ok: true, json: async () => ({ sessao: null }) };
     },
   });
-  const abrirEstado = mesa.abrir(2);
+  const antecipada = mesa.anteciparAbertura(2);
   await tick();
+  const abrirEstado = mesa.abrir(2);
+  await Promise.all([antecipada, abrirEstado]);
   assert.equal(consultas, 1, "Abertura usa uma chamada sem esperar restauração da conta");
   assert.equal(observacoesAuth, 0);
-  await abrirEstado;
+  const input = { value: "" },
+    titulo = {},
+    botao = { disabled: false },
+    eventoEnvio = { preventDefault() {} };
+  let confirmacoes = 0,
+    copias = 0,
+    formularioAtual;
+  const formulario = {
+    querySelector: (tag) => ({ h3: titulo, input, button: botao })[tag],
+    requestSubmit() {
+      this.onsubmit(eventoEnvio);
+    },
+  };
+  const elementosAbertura = {
+    "area-autoatendimento": {
+      querySelector: () => formularioAtual,
+      replaceChildren: (f) => (formularioAtual = f),
+    },
+    "modelo-identificacao-auto": {
+      content: {
+        firstElementChild: {
+          cloneNode() {
+            copias++;
+            return formulario;
+          },
+        },
+      },
+    },
+  };
+  const ctxFormulario = vm.createContext({
+    document: { getElementById: (id) => elementosAbertura[id] },
+    setTimeout() {},
+  });
+  carregar(ctxFormulario, "js/mesa-protegida-ui.js", "exibirFormularioMesaUI");
+  assert.equal(ctxFormulario.exibirFormularioMesaUI(2), input);
+  assert.equal(titulo.textContent, "Mesa 2");
+  input.value = "Nome digitado cedo";
+  formulario.requestSubmit();
+  assert.equal(botao.disabled, true, "Toque antecipado mostra progresso e é guardado");
+  ctxFormulario.exibirFormularioMesaUI(2, () => {
+    assert.equal(input.value, "Nome digitado cedo");
+    confirmacoes++;
+  });
+  assert.equal(copias, 1, "O formulário antecipado não é substituído e preserva o foco");
+  assert.equal(confirmacoes, 1);
   const cliente = criarAcessoClienteUI({
     auth: {
       currentUser: null,
