@@ -2,33 +2,30 @@ const fs = require("node:fs"),
   vm = require("node:vm"),
   assert = require("node:assert/strict");
 const fonte = fs.readFileSync("js/produto-comanda.js", "utf8");
-const area = { style: {}, innerHTML: "" };
+const area = { style: {}, innerHTML: "", isConnected: true, dataset: {} };
 const produtos = [
   { id: "ok", nome: "X-Bagunça", ativo: true, esgotado: false, categoria: "lanches" },
   { id: "acabou", nome: "X-Home", ativo: true, esgotado: true, categoria: "lanches" },
   { id: "oculto", nome: "Oculto", ativo: false, categoria: "lanches" },
 ];
 let aviso = "";
-const snap = { forEach: (fn) => produtos.forEach((p) => fn({ id: p.id, data: () => p })) };
+const snap = { docs: produtos.map((p) => ({ id: p.id, exists: true, data: () => p })) };
 const ctx = vm.createContext({
   contextoPainelProduto: "",
   htmlCarregandoUI: (texto) => texto,
+  lerComPrazoUI: (promessa) => promessa,
   document: { getElementById: () => area },
   mostrarAvisoUI: (txt) => {
     aviso = txt;
   },
   db: {
     collection: () => ({
-      orderBy: () => ({ get: async () => snap }),
+      get: async () => snap,
       doc: () => ({ get: async () => ({ exists: true, data: () => produtos[1] }) }),
     }),
   },
 });
-for (const nome of ["carregarCategoriaProdutos", "abrirPainelProduto"]) {
-  const start = fonte.indexOf("async function " + nome + "(");
-  const next = fonte.slice(start + 1).search(/\n(?:async )?function /);
-  vm.runInContext(fonte.slice(start, next < 0 ? undefined : start + 1 + next), ctx);
-}
+vm.runInContext(fonte, ctx);
 (async () => {
   await ctx.carregarCategoriaProdutos("comanda", "lanches");
   assert.match(area.innerHTML, /X-Bagunça/);

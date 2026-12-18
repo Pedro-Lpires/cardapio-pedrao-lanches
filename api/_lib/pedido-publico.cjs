@@ -10,6 +10,8 @@ const {
   tipoPedidoDisponivelLojaUI,
   modoPagamentoLojaUI,
   precosNoiteLojaUI,
+  cardapioNoiteLojaUI,
+  politicaEntregaLojaUI,
   precificarProdutoLojaUI,
 } = require("../../js/loja-regras.js");
 const { ErroRecuperacao } = require("./recuperacao-acesso.cjs");
@@ -102,7 +104,11 @@ function taxaEntregaSegura(km, em, ajuste) {
   try {
     return taxaPedido(km, em, ajuste);
   } catch (e) {
-    throw new ErroRecuperacao(400, e.message);
+    throw Object.assign(new ErroRecuperacao(400, e.message), {
+      codigo: e.codigo,
+      limiteKm: e.limiteKm,
+      distanciaKm: e.distanciaKm,
+    });
   }
 }
 function diaPedido(em) {
@@ -317,7 +323,7 @@ function criarServicoPedidoPublico({
           409,
           "A loja fechou antes da confirmação. Seu pedido não foi enviado.",
         );
-      if (!tipoPedidoDisponivelLojaUI(loja.exists ? loja.data() : {}, entrada.tipo))
+      if (!tipoPedidoDisponivelLojaUI(loja.exists ? loja.data() : {}, entrada.tipo, em))
         throw new ErroRecuperacao(
           409,
           "Este tipo de pedido está indisponível. Escolha outra modalidade no carrinho.",
@@ -327,6 +333,7 @@ function criarServicoPedidoPublico({
           .filter((d) => d.exists && d.ref.path.startsWith(tipo + "/"))
           .map((d) => ({ ...d.data(), id: d.id }));
       const precos = precosNoiteLojaUI(loja.data() || {}, existente?.dataMs || em);
+      const cardapio = cardapioNoiteLojaUI(loja.data() || {}, em);
       const destaques = entrada.itens.some((i) => i.bannerId != null)
         ? (await t.get(db.collection("config").doc("destaques"))).data()
         : null;
@@ -336,6 +343,8 @@ function criarServicoPedidoPublico({
         catalogo("adicionais"),
         {
           local,
+          cardapio,
+          itensExistentes: existente?.itens,
           banners: destaques?.mostrar && Array.isArray(destaques.itens) ? destaques.itens : [],
         },
       );
@@ -385,7 +394,7 @@ function criarServicoPedidoPublico({
             : distanciaPedido(ponto);
         taxa = mesmoDestino
           ? centavos(existente.taxaEntrega)
-          : centavos(taxaEntregaSegura(km, em, precos.entrega));
+          : centavos(taxaEntregaSegura(km, em, politicaEntregaLojaUI(loja.data() || {}, em)));
         const destino = new URL("/localizacao.html", site);
         destino.searchParams.set("p", ponto.latitude + "," + ponto.longitude);
         localizacao = destino.href;
@@ -1006,7 +1015,7 @@ function criarServicoPedidoPublico({
     numeracaoInicialMesa: (dia) => numerosExistentes(dia, false, true),
     async prepararItens(entradas) {
       const refs = await referenciasCatalogo(entradas);
-      return async (t, loja = {}, em = agora()) => {
+      return async (t, loja = {}, em = agora(), itensExistentes = []) => {
         const docs = await Promise.all(refs.map((r) => t.get(r)));
         const catalogo = (colecao) =>
           docs
@@ -1018,6 +1027,8 @@ function criarServicoPedidoPublico({
         );
         return reconstruirItensPedido(entradas, produtos, catalogo("adicionais"), {
           local: true,
+          cardapio: cardapioNoiteLojaUI(loja, agora()),
+          itensExistentes,
         });
       };
     },
@@ -1029,18 +1040,22 @@ function criarServicoPedidoPublico({
     async frete({ pedido, origemRede }) {
       const loja = await db.collection("config").doc("loja").get();
       const config = loja.exists ? loja.data() : {};
-      if (
-        !estadoCanalLojaUI(config, "site", agora()).aberta ||
-        !tipoPedidoDisponivelLojaUI(config, "Entrega")
-      )
+      const em = agora();
+      if (!estadoCanalLojaUI(config, "site", em).aberta)
         throw new ErroRecuperacao(409, "As entregas estão indisponíveis no momento.");
+      if (!tipoPedidoDisponivelLojaUI(config, "Entrega", em))
+        throw Object.assign(
+          new ErroRecuperacao(409, "As entregas estão indisponíveis no momento."),
+          {
+            codigo: "ENTREGA_INDISPONIVEL",
+          },
+        );
       if (!rotasEntrega) throw new ErroRecuperacao(503, "O cálculo por rota está indisponível.");
       const ponto = pontoEntrega(pedido);
       validarAlcanceEntrega(distanciaPedido(ponto));
-      const em = agora();
       await consumirTentativa({ origemRede, em });
       const cotacao = await rotasEntrega.cotar(ponto, em);
-      const ajuste = precosNoiteLojaUI(config, em).entrega;
+      const ajuste = politicaEntregaLojaUI(config, em);
       return {
         frete: { ...cotacao, taxaEntrega: taxaEntregaSegura(cotacao.distanciaKm, em, ajuste) },
       };

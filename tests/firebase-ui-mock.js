@@ -22,9 +22,13 @@
   const mesaFixture = parametrosFixture.get("mesa") || "2";
   const cenarioFixture = parametrosFixture.get("cenario");
   if (
-    ["entrega-distante", "entrega-fora-area", "beneficios-entrega", "carregamento"].includes(
-      cenarioFixture,
-    )
+    [
+      "entrega-distante",
+      "entrega-fora-area",
+      "entrega-limite",
+      "beneficios-entrega",
+      "carregamento",
+    ].includes(cenarioFixture)
   ) {
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
@@ -301,6 +305,19 @@
     });
   }
   if (cenarioFixture === "loja-fechada") docs.get("config/loja").aberta = false;
+  if (cenarioFixture === "entrega-limite") {
+    const data = (em) => new DataReal(em - 4 * 3600000).toISOString().slice(0, 10);
+    const noite = {
+      ativo: true,
+      abre: "00:00",
+      fecha: "00:00",
+      entrega: { ativa: true, modo: "faixas", limiteKm: 4, faixas: { 2: 1000, 3: 1500, 4: 2000 } },
+    };
+    docs.get("config/loja").excecoes = {
+      [data(agora)]: noite,
+      [data(horarioTeste.getTime())]: noite,
+    };
+  }
   if (cenarioFixture === "beneficios") {
     docs.set("clientes/65888888888", {
       nome: "Cliente Sem Prêmios",

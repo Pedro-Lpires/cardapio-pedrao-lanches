@@ -31,6 +31,35 @@ let contextoPainelProduto = "comanda";
 let produtoPainelAtual = null;
 let adicionaisPainelCacheUI = null;
 let adicionaisPainelBuscaUI = null;
+let catalogoProdutosAtendenteUI = null;
+let buscaProdutosAtendenteUI = null;
+let ultimoCliqueAdicionarComandaUI = null;
+const comandasGravandoItemUI = new Set();
+function selecionarProdutoCatalogoAtendenteUI(evento, comandaId, produtoId) {
+  const anterior = ultimoCliqueAdicionarComandaUI;
+  if (
+    evento.detail &&
+    anterior?.comandaId === comandaId &&
+    Date.now() - anterior.horario < 350 &&
+    Math.hypot(evento.clientX - anterior.x, evento.clientY - anterior.y) <= 12
+  )
+    return;
+  return abrirPainelProduto(comandaId, produtoId);
+}
+async function buscarCatalogoProdutosAtendenteUI() {
+  if (catalogoProdutosAtendenteUI?.expira > Date.now()) return catalogoProdutosAtendenteUI.docs;
+  if (!buscaProdutosAtendenteUI)
+    buscaProdutosAtendenteUI = lerComPrazoUI(db.collection("produtos").get())
+      .then((snap) => {
+        const docs = new Map(snap.docs.map((doc) => [doc.id, doc]));
+        catalogoProdutosAtendenteUI = { docs, expira: Date.now() + 30000 };
+        return docs;
+      })
+      .finally(() => {
+        buscaProdutosAtendenteUI = null;
+      });
+  return buscaProdutosAtendenteUI;
+}
 async function buscarAdicionaisPainelUI() {
   if (adicionaisPainelCacheUI && Date.now() - adicionaisPainelCacheUI.em < 30000)
     return adicionaisPainelCacheUI.snap;
@@ -47,25 +76,32 @@ async function buscarAdicionaisPainelUI() {
 }
 
 let cachePrecosAtendenteUI;
-async function precosAtendenteUI() {
-  if (typeof precosNoiteLojaUI !== "function") return null;
+async function programacaoAtendenteUI() {
+  if (typeof precosNoiteLojaUI !== "function") return {};
   if (!cachePrecosAtendenteUI || cachePrecosAtendenteUI.expira <= Date.now()) {
-    const consulta = db.collection("config").doc("loja").get();
+    const consulta = lerComPrazoUI(db.collection("config").doc("loja").get());
     cachePrecosAtendenteUI = { consulta, expira: Date.now() + 15000 };
     consulta.catch(() => {
       if (cachePrecosAtendenteUI?.consulta === consulta) cachePrecosAtendenteUI = null;
     });
   }
   const loja = (await cachePrecosAtendenteUI.consulta).data() || {};
-  return precosNoiteLojaUI(loja).produtos;
+  const agora = Date.now();
+  return {
+    precos: precosNoiteLojaUI(loja, agora).produtos,
+    cardapio: cardapioNoiteLojaUI(loja, agora),
+  };
 }
 async function produtoAtendenteComPrecoUI(doc) {
-  const precos = await precosAtendenteUI();
+  const { precos } = await programacaoAtendenteUI();
   const produto = { ...doc.data(), id: doc.id };
   return precos ? precificarProdutoLojaUI(produto, precos) : produto;
 }
 async function abrirPainelProduto(comandaId, produtoId) {
-  const doc = await db.collection("produtos").doc(produtoId).get();
+  const doc =
+    (catalogoProdutosAtendenteUI?.expira > Date.now() &&
+      catalogoProdutosAtendenteUI.docs.get(produtoId)) ||
+    (await lerComPrazoUI(db.collection("produtos").doc(produtoId).get()));
 
   if (!doc.exists) return;
 
@@ -78,6 +114,15 @@ async function abrirPainelProduto(comandaId, produtoId) {
     return;
   }
   const produto = await produtoAtendenteComPrecoUI(doc);
+  const editando =
+    contextoPainelProduto === "comanda"
+      ? itemComandaEmEdicao?.comandaId === comandaId
+      : Number.isInteger(
+          contextoPainelProduto === "entrega"
+            ? indiceItemEntregaEmEdicao
+            : indiceItemRetiradaEmEdicao,
+        );
+  if (!editando && !(await conferirItemProgramadoAtendenteUI(produto))) return;
   modoPersonalizacaoCombo = "";
   configuracoesLanchesCombo = {};
   configuracaoTodosCombo = null;
@@ -260,12 +305,14 @@ async function abrirPainelProduto(comandaId, produtoId) {
     onclick="
         ${
           contextoPainelProduto === "entrega"
-            ? `adicionarProdutoConfiguradoEntrega('${produtoId}')`
+            ? `adicionarProdutoConfiguradoPedido('${produtoId}', 'entrega', this)`
             : contextoPainelProduto === "retirada"
-              ? `adicionarProdutoConfiguradoRetirada('${produtoId}')`
+              ? `adicionarProdutoConfiguradoPedido('${produtoId}', 'retirada', this)`
               : `adicionarProdutoConfiguradoComanda(
                         '${comandaId}',
-                        '${produtoId}'
+                        '${produtoId}',
+                        this,
+                        event
                     )`
         }
     "
@@ -280,6 +327,7 @@ async function abrirPainelProduto(comandaId, produtoId) {
             : "➕ Adicionar"
     }
 </button>
+    ${contextoPainelProduto === "comanda" ? '<p data-status-gravar-item role="status" hidden></p>' : ""}
 
     `;
 }
@@ -368,12 +416,34 @@ async function carregarCategoriaProdutos(comandaId, categoria, manterAberta = fa
 
   lista.innerHTML = htmlCarregandoUI("Carregando produtos…");
 
-  const snap = await db.collection("produtos").orderBy("ordem").get();
+  let catalogo, cardapio;
+  try {
+    [catalogo, { cardapio }] = await Promise.all([
+      buscarCatalogoProdutosAtendenteUI(),
+      programacaoAtendenteUI(),
+    ]);
+  } catch (erro) {
+    if (lista.isConnected && area.dataset.categoriaAtivaUi === categoria) {
+      area.dataset.categoriaAtivaUi = "";
+      lista.textContent = "Não foi possível carregar. Toque na categoria para tentar novamente.";
+    }
+    return;
+  }
+  if (
+    !lista.isConnected ||
+    area.dataset.categoriaAtivaUi !== categoria ||
+    area.dataset.buscaAtivaUi
+  )
+    return;
 
   let html = "";
 
-  snap.forEach((doc) => {
+  const docs = [...catalogo.values()].sort(
+    (a, b) => Number(a.data().ordem ?? 999) - Number(b.data().ordem ?? 999),
+  );
+  docs.forEach((doc) => {
     const p = doc.data();
+    if (cardapio && !produtoNoCardapioLojaUI(doc, cardapio)) return;
 
     if ((p.somenteAtendente ? !p.disponivelAtendimento : !p.ativo) || p.esgotado) return;
 
@@ -383,7 +453,8 @@ async function carregarCategoriaProdutos(comandaId, categoria, manterAberta = fa
 
 <button
 onclick="
-abrirPainelProduto(
+selecionarProdutoCatalogoAtendenteUI(
+event,
 '${comandaId}',
 '${doc.id}'
 )
@@ -493,13 +564,14 @@ async function montarAdicionaisProduto(produto) {
   let htmlLista = "";
 
   adicionais.forEach((adicional) => {
+    const preco = Number(precoAdicionalProdutoLojaUI(produto, adicional)) || 0;
     htmlLista += `
 
             <div
                 class="adicional-produto-config adicional-combo-auto"
                 data-id="${adicional.id}"
                 data-nome="${adicional.nome}"
-                data-preco="${Number(adicional.preco || 0)}"
+                data-preco="${preco}"
                 style="
                     margin-bottom:15px;
                 "
@@ -510,7 +582,7 @@ async function montarAdicionaisProduto(produto) {
                         ${adicional.nome}
                     </strong>
 
-                    <span>R$ ${Number(adicional.preco || 0).toFixed(2)}</span>
+                    <span>${moedaOperacao(preco)}</span>
 
                 </div>
 
@@ -712,239 +784,198 @@ function obterAcrescimosSelecionados() {
 
   return adicionais;
 }
-async function adicionarProdutoConfiguradoComanda(comandaId, produtoId) {
-  const docProduto = await db.collection("produtos").doc(produtoId).get();
-
-  if (!docProduto.exists) {
-    return alert("Produto não encontrado.");
+async function adicionarProdutoConfiguradoComanda(comandaId, produtoId, botao, evento) {
+  if (comandasGravandoItemUI.has(comandaId) || botao?.disabled) return;
+  comandasGravandoItemUI.add(comandaId);
+  if (evento?.detail)
+    ultimoCliqueAdicionarComandaUI = {
+      comandaId,
+      horario: Date.now(),
+      x: evento.clientX,
+      y: evento.clientY,
+    };
+  const painel = botao?.closest("#area-comanda-atendente");
+  const status = painel?.querySelector("[data-status-gravar-item]");
+  const rotulo = botao?.textContent;
+  const edicao = itemComandaEmEdicao?.comandaId === comandaId ? itemComandaEmEdicao : null;
+  const navegacao = typeof navegacaoAtendenteUI === "number" ? navegacaoAtendenteUI : null;
+  const telaAtual = () =>
+    !botao ||
+    (botao.isConnected &&
+      !painel?.hidden &&
+      painel?.style.display !== "none" &&
+      (navegacao === null || navegacao === navegacaoAtendenteUI));
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = edicao ? "Salvando…" : "Adicionando…";
+    botao.setAttribute("aria-busy", "true");
   }
-
-  const produto = await produtoAtendenteComPrecoUI(docProduto);
-  if (
-    (produto.somenteAtendente ? !produto.disponivelAtendimento : produto.ativo === false) ||
-    produto.esgotado
-  ) {
-    mostrarAvisoUI("Produto indisponível no momento.");
-    return;
+  if (status) {
+    status.hidden = false;
+    status.textContent = "Aguardando a confirmação da comanda.";
   }
-
-  // =========================
-  // QUANTIDADE
-  // =========================
-
-  let quantidade = Number(document.getElementById("quantidade-produto-config")?.textContent || 1);
-
-  // =========================
-  // OBSERVAÇÃO GERAL
-  // =========================
-
-  const observacao = document.getElementById("observacao-produto-config")?.value.trim() || "";
-
-  // =====================================================
-  // COMBO
-  // =====================================================
-
-  if (produto.categoria === "combos") {
-    await adicionarComboConfiguradoComanda(comandaId, produtoId, produto, quantidade, observacao);
-
-    return;
-  }
-
-  // =====================================================
-  // PRODUTO NORMAL
-  // =====================================================
-
-  // =========================
-  // TIPO
-  // =========================
-
-  const opcaoTipo = document.querySelector('input[name="tipo-produto"]:checked');
-
-  const tipo = opcaoTipo ? opcaoTipo.value : "";
-
-  // =========================
-  // PREÇO BASE
-  // =========================
-
-  let precoBase = Number(produto.preco || 0);
-
-  if (opcaoTipo) {
-    precoBase = Number(opcaoTipo.dataset.preco || 0);
-  }
-
-  // =========================
-  // ACRÉSCIMOS
-  // =========================
-
-  const adicionais = obterAcrescimosSelecionados();
-
-  const temAcrescimos = adicionais.length > 0;
-
-  // =========================
-  // TOTAL ACRÉSCIMOS
-  // =========================
-
-  const totalAdicionais = adicionais.reduce((total, adicional) => {
-    return total + Number(adicional.preco || 0) * Number(adicional.qtd || 0);
-  }, 0);
-
-  const precoUnitario = precoBase + totalAdicionais;
-
-  // =========================
-  // BUSCAR COMANDA
-  // =========================
-
-  const refComanda = db.collection("comandas").doc(comandaId);
-
-  const docComanda = await refComanda.get();
-
-  if (!docComanda.exists) {
-    return alert("Comanda não encontrada.");
-  }
-
-  const comanda = docComanda.data();
-
-  const itens = comanda.itens || [];
-
-  // =========================
-  // ITEM
-  // =========================
-
-  const novoItem = {
-    produtoId,
-
-    nome: produto.nome,
-
-    categoria: produto.categoria || "",
-
-    tipo,
-
-    quantidade,
-
-    precoBase,
-
-    precoUnitario,
-
-    adicionais,
-
-    observacao,
-
-    subtotal: precoUnitario * quantidade,
-  };
-  // =====================================
-  // EDITANDO ITEM EXISTENTE
-  // =====================================
-
-  if (itemComandaEmEdicao && itemComandaEmEdicao.comandaId === comandaId) {
-    const indice = itemComandaEmEdicao.index;
-
-    if (!itens[indice]) {
-      alert("Item para edição não encontrado.");
-
-      itemComandaEmEdicao = null;
-
+  const avisoDemora = status
+    ? setTimeout(() => {
+        status.textContent =
+          "Está demorando para confirmar. Aguarde ou confira a comanda antes de adicionar novamente.";
+      }, 5000)
+    : null;
+  try {
+    const produto =
+      botao && produtoPainelAtual?.id === produtoId
+        ? produtoPainelAtual
+        : await buscarProdutoParaComandaUI(produtoId);
+    if (
+      !produto ||
+      (produto.somenteAtendente ? !produto.disponivelAtendimento : produto.ativo === false) ||
+      produto.esgotado
+    ) {
+      mostrarAvisoUI("Produto indisponível no momento.");
       return;
     }
-
-    const itemAntigo = itens[indice];
-    const edicoesPendentesCozinha = registrarEdicaoPreparoComandaOperacao(
-      comanda,
-      indice,
-      novoItem,
+    if (!edicao && !(await conferirItemProgramadoAtendenteUI(produto))) return;
+    if (!telaAtual()) return;
+    const quantidade = Number(
+      document.getElementById("quantidade-produto-config")?.textContent || 1,
     );
-
-    const pedidoOrigemId = itemAntigo.pedidoOrigemId || null;
-
-    // =========================
-    // PRESERVAR ORIGEM
-    // =========================
-
-    if (pedidoOrigemId) {
-      novoItem.pedidoOrigemId = pedidoOrigemId;
-
-      novoItem.pedidoOrigemNumero = itemAntigo.pedidoOrigemNumero || null;
-
-      novoItem.origemPedidoExistente = true;
+    const observacao = document.getElementById("observacao-produto-config")?.value.trim() || "";
+    if (produto.categoria === "combos") {
+      await adicionarComboConfiguradoComanda(
+        comandaId,
+        produtoId,
+        produto,
+        quantidade,
+        observacao,
+        edicao,
+        telaAtual,
+      );
+      return;
     }
-    // Substitui o item antigo
-    // pelo item atualizado
-
-    itens[indice] = novoItem;
-
-    // Recalcular total da comanda
-
-    const novoTotal = itens.reduce((total, item) => {
-      return total + Number(item.subtotal || 0);
-    }, 0);
-
-    await refComanda.update({
-      itens,
-
-      valorTotal: novoTotal,
-      edicoesPendentesCozinha,
-    });
-    if (pedidoOrigemId) {
-      await sincronizarPedidoOrigemDaComanda(comandaId, pedidoOrigemId);
+    const opcaoTipo = document.querySelector('input[name="tipo-produto"]:checked');
+    const precoBase = Number(opcaoTipo ? opcaoTipo.dataset.preco : produto.preco) || 0;
+    const adicionais = obterAcrescimosSelecionados();
+    const precoUnitario =
+      precoBase +
+      adicionais.reduce(
+        (total, adicional) => total + Number(adicional.preco || 0) * Number(adicional.qtd || 0),
+        0,
+      );
+    await salvarItemConfiguradoComandaUI(
+      comandaId,
+      {
+        produtoId,
+        nome: produto.nome,
+        categoria: produto.categoria || "",
+        tipo: opcaoTipo?.value || "",
+        quantidade,
+        precoBase,
+        precoUnitario,
+        adicionais,
+        observacao,
+        subtotal: precoUnitario * quantidade,
+      },
+      edicao,
+      telaAtual,
+    );
+  } catch (erro) {
+    mostrarAvisoUI(
+      erro?.message === "A comanda não está aberta." ||
+        erro?.message === "O item mudou. Reabra a comanda para editar."
+        ? erro.message
+        : "Não foi possível confirmar a alteração. Confira a comanda e a conexão antes de tentar novamente.",
+    );
+  } finally {
+    if (avisoDemora !== null) clearTimeout(avisoDemora);
+    comandasGravandoItemUI.delete(comandaId);
+    if (botao?.isConnected) {
+      botao.disabled = false;
+      botao.textContent = rotulo;
+      botao.removeAttribute("aria-busy");
     }
-
-    // Sai do modo edição
-
-    itemComandaEmEdicao = null;
-
-    modoEditarItem = false;
-
-    // Volta para a comanda
-
-    abrirComandaVisual(comandaId);
-
-    return;
+    if (status) status.hidden = true;
   }
+}
+async function conferirItemProgramadoAtendenteUI(produto) {
+  const { cardapio } = await programacaoAtendenteUI();
+  if (!cardapio || produtoNoCardapioLojaUI(produto, cardapio)) return true;
+  mostrarAvisoUI("Este item está fora do cardápio desta noite.");
+  return false;
+}
 
-  // =========================
-  // PRODUTO SEM ACRÉSCIMOS
-  // =========================
+async function buscarProdutoParaComandaUI(produtoId) {
+  const doc = await db.collection("produtos").doc(produtoId).get();
+  return doc.exists ? produtoAtendenteComPrecoUI(doc) : null;
+}
 
-  if (!temAcrescimos) {
-    const itemExistente = itens.find(
-      (item) =>
-        item.produtoId === produtoId &&
-        (item.tipo || "") === tipo &&
-        (!item.adicionais || item.adicionais.length === 0) &&
-        (item.observacao || "") === observacao,
-    );
+async function salvarItemConfiguradoComandaUI(comandaId, novoItem, edicao, telaAtual) {
+  const ref = db.collection("comandas").doc(comandaId);
+  await db.runTransaction(async (t) => {
+    const doc = await t.get(ref);
+    const comanda = doc.data();
+    if (!doc.exists || comanda.status !== "Aberta" || comanda.pagamentoAntecipado)
+      throw Error("A comanda não está aberta.");
 
-    if (itemExistente) {
-      itemExistente.quantidade = Number(itemExistente.quantidade || 0) + quantidade;
-
-      itemExistente.subtotal =
-        Number(itemExistente.precoUnitario || 0) * Number(itemExistente.quantidade || 1);
+    const itens = [...(comanda.itens || [])];
+    const patch = { itens };
+    if (edicao) {
+      const antigo = itens[edicao.index];
+      if (!antigo || (edicao.assinatura && edicao.assinatura !== serializarOperacao(antigo)))
+        throw Error("O item mudou. Reabra a comanda para editar.");
+      patch.edicoesPendentesCozinha = registrarEdicaoPreparoComandaOperacao(
+        comanda,
+        edicao.index,
+        novoItem,
+      );
+      if (antigo.pedidoOrigemId) {
+        const origem = db.collection("pedidos").doc(antigo.pedidoOrigemId);
+        const pedido = await t.get(origem);
+        itens[edicao.index] = {
+          ...novoItem,
+          pedidoOrigemId: antigo.pedidoOrigemId,
+          pedidoOrigemNumero: antigo.pedidoOrigemNumero || null,
+          origemPedidoExistente: true,
+        };
+        if (pedido.exists)
+          t.update(origem, dadosPedidoOrigemDaComandaUI(itens, antigo.pedidoOrigemId));
+      } else {
+        itens[edicao.index] = novoItem;
+      }
     } else {
-      itens.push(novoItem);
+      const indice =
+        !novoItem.comboPersonalizado && !novoItem.adicionais?.length
+          ? itens.findIndex(
+              (item) =>
+                item.produtoId === novoItem.produtoId &&
+                (item.tipo || "") === novoItem.tipo &&
+                !item.pedidoOrigemId &&
+                !item.comboPersonalizado &&
+                !item.adicionais?.length &&
+                (item.observacao || "") === novoItem.observacao &&
+                Number(item.precoUnitario) === novoItem.precoUnitario,
+            )
+          : -1;
+      if (indice < 0) itens.push(novoItem);
+      else {
+        const quantidade = Number(itens[indice].quantidade || 0) + novoItem.quantidade;
+        itens[indice] = {
+          ...itens[indice],
+          quantidade,
+          subtotal: novoItem.precoUnitario * quantidade,
+        };
+      }
     }
-  }
-
-  // =========================
-  // PRODUTO COM ACRÉSCIMO
-  // =========================
-  else {
-    itens.push(novoItem);
-  }
-
-  // =========================
-  // TOTAL COMANDA
-  // =========================
-
-  const novoTotal = itens.reduce((total, item) => {
-    return total + Number(item.subtotal || 0);
-  }, 0);
-
-  await refComanda.update({
-    itens,
-
-    valorTotal: novoTotal,
+    patch.valorTotal = itens.reduce((total, item) => total + Number(item.subtotal || 0), 0);
+    t.update(ref, patch);
   });
 
-  abrirBuscaProdutos(comandaId);
+  if (edicao && itemComandaEmEdicao === edicao) {
+    itemComandaEmEdicao = null;
+    modoEditarItem = false;
+  }
+  if (telaAtual()) {
+    if (edicao) abrirComandaVisual(comandaId);
+    else abrirBuscaProdutos(comandaId);
+  }
 }
 function mostrarAcrescimosProduto(mostrar) {
   const area = document.getElementById("area-acrescimos-produto");
@@ -1279,6 +1310,7 @@ async function abrirConfiguracaoLancheCombo(numeroLanche) {
 
     if (adicional.esgotado) return;
 
+    if (!adicionalPermitidoProdutoLojaUI(produtoPainelAtual, adicional)) return;
     adicionais.push(adicional);
   });
 
@@ -1292,14 +1324,15 @@ async function abrirConfiguracaoLancheCombo(numeroLanche) {
   let htmlAdicionais = "";
 
   adicionais.forEach((adicional) => {
+    const preco = Number(precoAdicionalProdutoLojaUI(produtoPainelAtual, adicional)) || 0;
     const salvo = configuracaoAtual.adicionais.find((item) => item.id === adicional.id);
 
     const quantidade = salvo ? Number(salvo.qtd || 0) : 0;
 
     htmlAdicionais += `
 
-            <div class="adicional-lanche-combo adicional-combo-auto" data-id="${adicional.id}" data-nome="${adicional.nome}" data-preco="${Number(adicional.preco || 0)}">
-<div class="info-adicional-combo-auto"><strong>${adicional.nome}</strong><span>R$ ${Number(adicional.preco || 0).toFixed(2)}</span></div>
+            <div class="adicional-lanche-combo adicional-combo-auto" data-id="${adicional.id}" data-nome="${adicional.nome}" data-preco="${preco}">
+<div class="info-adicional-combo-auto"><strong>${adicional.nome}</strong><span>${moedaOperacao(preco)}</span></div>
 <div class="controle-adicional-combo-auto"><button type="button" onclick="alterarAdicionalLancheCombo('${adicional.id}', -1)">−</button><span id="qtd-combo-adicional-${adicional.id}">${quantidade}</span><button type="button" onclick="alterarAdicionalLancheCombo('${adicional.id}', 1)">+</button></div>
 </div>
 
@@ -1370,6 +1403,7 @@ async function abrirConfiguracaoTodosCombo() {
 
     if (adicional.esgotado) return;
 
+    if (!adicionalPermitidoProdutoLojaUI(produtoPainelAtual, adicional)) return;
     adicionais.push(adicional);
   });
 
@@ -1378,14 +1412,15 @@ async function abrirConfiguracaoTodosCombo() {
   let htmlAdicionais = "";
 
   adicionais.forEach((adicional) => {
+    const preco = Number(precoAdicionalProdutoLojaUI(produtoPainelAtual, adicional)) || 0;
     const salvo = configuracaoTodosCombo?.adicionais?.find((item) => item.id === adicional.id);
 
     const quantidade = salvo ? Number(salvo.qtd || 0) : 0;
 
     htmlAdicionais += `
 
-            <div class="adicional-todos-combo adicional-combo-auto" data-id="${adicional.id}" data-nome="${adicional.nome}" data-preco="${Number(adicional.preco || 0)}">
-<div class="info-adicional-combo-auto"><strong>${adicional.nome}</strong><span>R$ ${Number(adicional.preco || 0).toFixed(2)}</span></div>
+            <div class="adicional-todos-combo adicional-combo-auto" data-id="${adicional.id}" data-nome="${adicional.nome}" data-preco="${preco}">
+<div class="info-adicional-combo-auto"><strong>${adicional.nome}</strong><span>${moedaOperacao(preco)}</span></div>
 <div class="controle-adicional-combo-auto"><button type="button" onclick="alterarAdicionalTodosCombo('${adicional.id}', -1)">−</button><span id="qtd-todos-adicional-${adicional.id}">${quantidade}</span><button type="button" onclick="alterarAdicionalTodosCombo('${adicional.id}', 1)">+</button></div>
 </div>
 
@@ -1741,6 +1776,8 @@ async function adicionarComboConfiguradoComanda(
   produto,
   quantidade,
   observacao,
+  edicao = itemComandaEmEdicao?.comandaId === comandaId ? itemComandaEmEdicao : null,
+  telaAtual = () => true,
 ) {
   produto = aplicarTipoComboOperacao(
     produto,
@@ -1860,26 +1897,6 @@ async function adicionarComboConfiguradoComanda(
 
   const precoUnitario = precoBase + totalAdicionais;
 
-  // =========================
-  // BUSCAR COMANDA
-  // =========================
-
-  const refComanda = db.collection("comandas").doc(comandaId);
-
-  const docComanda = await refComanda.get();
-
-  if (!docComanda.exists) {
-    return alert("Comanda não encontrada.");
-  }
-
-  const comanda = docComanda.data();
-
-  const itens = comanda.itens || [];
-
-  // =========================
-  // COMBO NOVO
-  // =========================
-
   const novoItem = {
     produtoId,
 
@@ -1910,126 +1927,7 @@ async function adicionarComboConfiguradoComanda(
 
     lanchesCombo,
   };
-
-  // =====================================
-  // EDITANDO COMBO EXISTENTE
-  // =====================================
-
-  if (itemComandaEmEdicao && itemComandaEmEdicao.comandaId === comandaId) {
-    const indice = itemComandaEmEdicao.index;
-
-    if (!itens[indice]) {
-      alert("Combo para edição não encontrado.");
-
-      itemComandaEmEdicao = null;
-
-      return;
-    }
-    const itemAntigo = itens[indice];
-    const edicoesPendentesCozinha = registrarEdicaoPreparoComandaOperacao(
-      comanda,
-      indice,
-      novoItem,
-    );
-
-    const pedidoOrigemId = itemAntigo.pedidoOrigemId || null;
-
-    if (pedidoOrigemId) {
-      novoItem.pedidoOrigemId = pedidoOrigemId;
-
-      novoItem.pedidoOrigemNumero = itemAntigo.pedidoOrigemNumero || null;
-
-      novoItem.origemPedidoExistente = true;
-    }
-
-    // Substitui o combo antigo
-    itens[indice] = novoItem;
-
-    // =========================
-    // RECALCULAR TOTAL
-    // =========================
-
-    const novoTotal = itens.reduce((total, item) => {
-      return total + Number(item.subtotal || 0);
-    }, 0);
-
-    await refComanda.update({
-      itens,
-
-      valorTotal: novoTotal,
-      edicoesPendentesCozinha,
-    });
-    if (pedidoOrigemId) {
-      await sincronizarPedidoOrigemDaComanda(comandaId, pedidoOrigemId);
-    }
-
-    // =========================
-    // ENCERRAR EDIÇÃO
-    // =========================
-
-    itemComandaEmEdicao = null;
-
-    modoEditarItem = false;
-
-    // =========================
-    // VOLTAR PARA COMANDA
-    // =========================
-
-    abrirComandaVisual(comandaId);
-
-    return;
-  }
-
-  // =========================
-  // COMBO PADRÃO
-  // =========================
-
-  if (!comboPersonalizado) {
-    const comboExistente = itens.find(
-      (item) =>
-        item.produtoId === produtoId &&
-        item.categoria === "combos" &&
-        (item.tipo || "") === (novoItem.tipo || "") &&
-        !item.comboPersonalizado &&
-        (item.observacao || "") === observacao,
-    );
-
-    if (comboExistente) {
-      comboExistente.quantidade = Number(comboExistente.quantidade || 0) + quantidade;
-
-      comboExistente.subtotal =
-        Number(comboExistente.precoUnitario || precoBase) * Number(comboExistente.quantidade || 1);
-    } else {
-      itens.push(novoItem);
-    }
-  }
-
-  // =========================
-  // COMBO PERSONALIZADO
-  // =========================
-  else {
-    // Não junta com outro.
-    // Cada combo personalizado
-    // é único.
-
-    itens.push(novoItem);
-  }
-
-  // =========================
-  // TOTAL COMANDA
-  // =========================
-
-  const novoTotal = itens.reduce((total, item) => {
-    return total + Number(item.subtotal || 0);
-  }, 0);
-
-  await refComanda.update({
-    itens,
-
-    valorTotal: novoTotal,
-  });
-
-  abrirBuscaProdutos(comandaId);
+  await salvarItemConfiguradoComandaUI(comandaId, novoItem, edicao, telaAtual);
 }
 function cancelarEdicaoItemComanda(comandaId) {
   itemComandaEmEdicao = null;

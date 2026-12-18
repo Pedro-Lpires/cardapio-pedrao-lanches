@@ -104,6 +104,7 @@ function contexto() {
   carregar(ctx, "montarMensagemPedidoWhatsUI", fs.readFileSync("js/ui-comum.js", "utf8"));
   for (const nome of [
     "calcularTaxaEntregaSiteUI",
+    "mostrarAlternativasEntregaUI",
     "finalizarPedido",
     "arredondarPagamento",
     "confirmarEEnviar",
@@ -183,6 +184,12 @@ async function testar() {
   assert.equal(taxa(12, sabado), 25);
   assert.equal(taxa(12, domingo), 25);
   assert.equal(taxa(12, new Date("2026-11-02T20:00:00-04:00")), 25);
+  assert.equal(t.ctx.taxaEntregaRegraUI(12, quarta, { padrao: { dia: { porKm: 300 } } }), 36);
+  assert.throws(
+    () => t.ctx.taxaEntregaRegraUI(10.01, quarta, { padrao: { dia: { limiteKm: 10 } } }),
+    { codigo: "LIMITE_ENTREGA", limiteKm: 10 },
+  );
+  assert.equal(t.ctx.taxaEntregaRegraUI(10, quarta, { padrao: { dia: { limiteKm: 10 } } }), 16);
   for (const [area, km] of [
     ["rural", 2],
     ["rural", 18],

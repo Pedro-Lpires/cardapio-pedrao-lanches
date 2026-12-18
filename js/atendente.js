@@ -1316,20 +1316,6 @@ async function sincronizarPedidoOrigemDaComanda(comandaId, pedidoId) {
 
   const comanda = docComanda.data();
 
-  // =========================
-  // SOMENTE ITENS DESTE PEDIDO
-  // =========================
-
-  const itensPedido = (comanda.itens || []).filter((item) => item.pedidoOrigemId === pedidoId);
-
-  // =========================
-  // NOVO TOTAL DO PEDIDO
-  // =========================
-
-  const novoTotal = itensPedido.reduce((total, item) => {
-    return total + Number(item.subtotal || 0);
-  }, 0);
-
   const refPedido = db.collection("pedidos").doc(pedidoId);
 
   const docPedido = await refPedido.get();
@@ -1338,11 +1324,12 @@ async function sincronizarPedidoOrigemDaComanda(comandaId, pedidoId) {
     return;
   }
 
-  // =========================
-  // SINCRONIZAR
-  // =========================
-
-  await refPedido.update({
+  await refPedido.update(dadosPedidoOrigemDaComandaUI(comanda.itens, pedidoId));
+}
+function dadosPedidoOrigemDaComandaUI(itens, pedidoId) {
+  const itensPedido = (itens || []).filter((item) => item.pedidoOrigemId === pedidoId);
+  const novoTotal = itensPedido.reduce((total, item) => total + Number(item.subtotal || 0), 0);
+  return {
     itens: itensPedido,
 
     subtotal: novoTotal,
@@ -1356,7 +1343,7 @@ async function sincronizarPedidoOrigemDaComanda(comandaId, pedidoId) {
     sincronizadoComComandaEm: new Date().toISOString(),
 
     sincronizadoComComandaEmMs: Date.now(),
-  });
+  };
 }
 
 async function marcarPedidoComoRetirado(pedidoId) {
@@ -2544,15 +2531,7 @@ async function abrirProdutoPedidoEntrega(produtoId) {
 
   await abrirPainelProduto(null, produtoId);
 }
-async function adicionarProdutoConfiguradoEntrega(produtoId) {
-  await adicionarProdutoConfiguradoPedido(produtoId, "entrega");
-}
-
-async function adicionarProdutoConfiguradoRetirada(produtoId) {
-  await adicionarProdutoConfiguradoPedido(produtoId, "retirada");
-}
-
-async function adicionarProdutoConfiguradoPedido(produtoId, contexto) {
+async function adicionarProdutoConfiguradoPedido(produtoId, contexto, botao) {
   // =========================
   // DESCOBRIR PEDIDO
   // =========================
@@ -2569,18 +2548,27 @@ async function adicionarProdutoConfiguradoPedido(produtoId, contexto) {
   // BUSCAR PRODUTO
   // =========================
 
-  const docProduto = await db.collection("produtos").doc(produtoId).get();
-
-  if (!docProduto.exists) {
-    alert("Produto não encontrado.");
-
+  if (botao.disabled) return;
+  const produto = produtoPainelAtual;
+  if (produto?.id !== produtoId || contextoPainelProduto !== contexto) {
+    mostrarAvisoUI("Reabra o produto para adicionar ao pedido.");
     return;
   }
-
-  const produto =
-    typeof produtoAtendenteComPrecoUI === "function"
-      ? await produtoAtendenteComPrecoUI(docProduto)
-      : docProduto.data();
+  botao.disabled = true;
+  const editando = Number.isInteger(
+    contexto === "entrega" ? indiceItemEntregaEmEdicao : indiceItemRetiradaEmEdicao,
+  );
+  try {
+    if (!editando && !(await conferirItemProgramadoAtendenteUI(produto))) {
+      botao.disabled = false;
+      return;
+    }
+  } catch (erro) {
+    botao.disabled = false;
+    mostrarAvisoUI("Não foi possível conferir o cardápio. Tente novamente.");
+    return;
+  }
+  if (!botao.isConnected || !botao.closest("dialog")?.open) return;
 
   // =========================
   // QUANTIDADE
@@ -4503,20 +4491,38 @@ id="lista-categoria-produtos"
 }
 async function pesquisarProdutoAtendente(comandaId) {
   const catalogo = document.getElementById("area-produtos-comanda");
-  if (catalogo?.dataset)
-    catalogo.dataset.buscaAtivaUi = document.getElementById("busca-produto-atendente").value;
-  const termo = normalizarBuscaUI(document.getElementById("busca-produto-atendente").value);
+  const busca = document.getElementById("busca-produto-atendente");
+  const digitado = busca.value;
+  catalogo.dataset.buscaAtivaUi = digitado;
+  const termo = normalizarBuscaUI(digitado);
 
   const listaCategoria = document.getElementById("lista-categoria-produtos");
 
   const resultado = document.getElementById("resultado-busca-produtos");
 
-  const snap = await db.collection("produtos").get();
-  const precos = typeof precosAtendenteUI === "function" ? await precosAtendenteUI() : null;
+  if (!termo) {
+    resultado.innerHTML = "";
+    return;
+  }
+  resultado.innerHTML = htmlCarregandoUI("Buscando produtos…");
+  const buscaAtual = () => resultado.isConnected && busca.value === digitado;
+  let docs, precos, cardapio;
+  try {
+    [docs, { precos, cardapio }] = await Promise.all([
+      buscarCatalogoProdutosAtendenteUI(),
+      programacaoAtendenteUI(),
+    ]);
+  } catch (erro) {
+    if (buscaAtual())
+      resultado.textContent = "Não foi possível buscar. Digite novamente para tentar.";
+    return;
+  }
+  if (!buscaAtual()) return;
 
   let produtosEncontrados = [];
 
-  snap.forEach((doc) => {
+  docs.forEach((doc) => {
+    if (cardapio && !produtoNoCardapioLojaUI(doc, cardapio)) return;
     const p = precos ? precificarProdutoLojaUI({ ...doc.data(), id: doc.id }, precos) : doc.data();
     if ((p.somenteAtendente ? !p.disponivelAtendimento : p.ativo === false) || p.esgotado) return;
 
@@ -4543,7 +4549,8 @@ async function pesquisarProdutoAtendente(comandaId) {
 
             <button
                 onclick="
-                    abrirPainelProduto(
+                    selecionarProdutoCatalogoAtendenteUI(
+                        event,
                         '${comandaId}',
                         '${produto.id}'
                     )
@@ -4558,12 +4565,6 @@ async function pesquisarProdutoAtendente(comandaId) {
 
         `;
   });
-
-  if (termo === "") {
-    resultado.innerHTML = "";
-
-    return;
-  }
 
   listaCategoria.innerHTML = "";
 
@@ -4720,6 +4721,7 @@ async function editarItemComanda(comandaId, index) {
   await editarProdutoNormalComanda(comandaId, index, item);
 }
 async function editarProdutoNormalComanda(comandaId, index, item) {
+  const assinatura = serializarOperacao(item);
   if (!item.produtoId) {
     const produtoIdEncontrado = await localizarProdutoIdPedido(item);
 
@@ -4747,6 +4749,7 @@ async function editarProdutoNormalComanda(comandaId, index, item) {
   itemComandaEmEdicao = {
     comandaId,
     index,
+    assinatura,
   };
 
   // Abre o mesmo painel usado
@@ -4812,6 +4815,7 @@ function ativarEditarItens(comandaId) {
   atualizarAcoesItensComandaUI();
 }
 async function editarComboComanda(comandaId, index, item) {
+  const assinatura = serializarOperacao(item);
   if (!item.produtoId) {
     const produtoIdEncontrado = await localizarProdutoIdPedido(item);
 
@@ -4853,6 +4857,7 @@ async function editarComboComanda(comandaId, index, item) {
   itemComandaEmEdicao = {
     comandaId,
     index,
+    assinatura,
   };
 
   // =========================
@@ -6904,42 +6909,39 @@ async function abrirBeneficiosPagamentoSeparado(
   let cupom = null;
   cupomPagamentoSeparadoAtual = null;
   area.innerHTML = `
-    <section class="pagamento-conta-beneficios-ui">
-      <h3>Conta e cupom</h3>
-      <p>Valor selecionado <strong>${moedaOperacao(valorOriginal)}</strong></p>
-      <fieldset><legend>Quem está pagando?</legend>
-        <div class="pagamento-conta-escolhas-ui">
-          <button type="button" data-sem-conta aria-pressed="${!cliente}">Sem conta</button>
-          <button type="button" data-outra-conta>Usar outro cliente</button>
-        </div>
-        <p data-nome-cliente ${cliente ? "" : "hidden"}>${cliente ? escaparOperacao(cliente.nome || cliente.nomeReal || clienteNome || "Cliente") : ""}</p>
-        <div data-previsao>
-          ${previsao.descontoFidelidade ? `<p>Bônus fidelidade <strong>− R$ ${previsao.descontoFidelidade.toFixed(2)}</strong></p><p>A pagar sem cupom: <strong>R$ ${previsao.valorFinal.toFixed(2)}</strong></p>` : ""}
-        </div>
-      </fieldset>
-      <div class="pagamento-conta-cupom-ui">
-        <button type="button" data-cupom>Selecionar cupom</button>
-        <p data-cupom-escolhido hidden></p>
+    <section class="pagamento-conta-beneficios-ui" aria-labelledby="pagamento-conta-titulo">
+      <div class="pagamento-conta-resumo-ui">
+        <h3 id="pagamento-conta-titulo">Conta e cupom</h3>
+        <p><span>Valor selecionado</span><strong>${moedaOperacao(valorOriginal)}</strong></p>
       </div>
-      <button type="button" data-avancar>Continuar para pagamento</button>
+      <div class="pagamento-conta-acoes-ui">
+        <button type="button" data-cupom aria-haspopup="dialog">Selecionar cupom</button>
+        <button type="button" data-outra-conta aria-haspopup="dialog">Trocar conta</button>
+      </div>
+      <p data-cupom-escolhido hidden></p>
+      <div class="pagamento-conta-vinculo-ui">
+        <p data-nome-cliente role="status">${cliente ? escaparOperacao(cliente.nome || cliente.nomeReal || clienteNome || "Cliente") : "Sem conta"}</p>
+        <div data-previsao>${previsao.descontoFidelidade ? `<p>Bônus fidelidade <strong>− ${moedaOperacao(previsao.descontoFidelidade)}</strong></p><p>A pagar sem cupom <strong>${moedaOperacao(previsao.valorFinal)}</strong></p>` : ""}</div>
+      </div>
       <p data-status role="status" hidden></p>
+      <div class="pagamento-confirmacao-acoes-ui">
+        <button type="button" data-avancar>Continuar</button>
+      </div>
     </section>`;
 
   const tela = area.querySelector(".pagamento-conta-beneficios-ui");
   const campo = (nome) => tela.querySelector("[data-" + nome + "]");
   const definirConta = (conta) => {
+    if (!tela.isConnected || cliente?.id === conta?.id) return;
     cliente = conta;
     clienteNome = null;
     cupom = null;
     campo("cupom-escolhido").hidden = true;
     campo("previsao").replaceChildren();
-    campo("sem-conta").setAttribute("aria-pressed", String(!cliente));
-    campo("nome-cliente").hidden = !cliente;
     campo("nome-cliente").textContent = cliente
       ? cliente.nome || cliente.nomeReal || "Cliente"
-      : "";
+      : "Sem conta";
   };
-  campo("sem-conta").onclick = () => definirConta(null);
   campo("outra-conta").onclick = () => procurarContaDaParteUI(definirConta);
   campo("cupom").onclick = () =>
     abrirCuponsDaParteUI(valorOriginal, cliente?.id, cupom, (escolhido) => {
@@ -6975,66 +6977,91 @@ async function abrirBeneficiosPagamentoSeparado(
       botoes.forEach((botao) => {
         botao.disabled = false;
       });
-      avancar.textContent = "Continuar para pagamento";
+      avancar.textContent = "Continuar";
     }
   };
 }
 
 function procurarContaDaParteUI(aoSelecionar) {
-  const box = janelaProducaoOperacao("conta-parte-comanda-ui", "Usar outra conta");
+  const box = janelaProducaoOperacao("conta-parte-comanda-ui", "Trocar conta");
   box.classList.add("pagamento-conta-busca-ui");
   box.innerHTML = `<form>
     <label for="conta-parte-busca-ui">Telefone com DDD ou CDA</label>
     <input id="conta-parte-busca-ui" type="tel" inputmode="numeric" autocomplete="off"
       placeholder="Celular ou CDA" maxlength="16" required>
-    <button type="submit">Buscar cliente</button>
-  </form><div data-resultado role="status"></div>`;
+    <div class="pagamento-conta-busca-acoes-ui">
+      <button type="button" data-sem-conta>Sem conta</button>
+      <button type="submit">Buscar</button>
+    </div>
+  </form><p data-busca-status role="status"></p><div data-resultado></div>`;
   const janela = box.closest("dialog");
   const form = box.querySelector("form");
   const input = form.querySelector("input");
-  const buscar = form.querySelector("button");
+  const buscar = form.querySelector('button[type="submit"]');
   const resultado = box.querySelector("[data-resultado]");
+  const status = box.querySelector("[data-busca-status]");
+  const selecionar = (conta) => {
+    janela.close();
+    aoSelecionar(conta);
+  };
+  form.querySelector("[data-sem-conta]").onclick = () => selecionar(null);
   form.onsubmit = async (evento) => {
     evento.preventDefault();
     if (buscar.disabled) return;
     const chave = input.value.replace(/[^0-9]/g, "");
+    resultado.replaceChildren();
     if (![4, 11].includes(chave.length)) {
-      resultado.textContent = "Informe um celular com DDD ou um CDA de quatro dígitos.";
+      status.textContent = "Informe um celular com DDD ou um CDA de quatro dígitos.";
       return;
     }
     buscar.disabled = true;
-    resultado.textContent = "Buscando cliente…";
+    status.textContent = "Buscando cliente…";
     try {
       const clientes = db.collection("clientes");
-      let doc;
-      if (chave.length === 11) {
-        doc = await lerComPrazoUI(clientes.doc(chave).get());
-      } else {
-        const lista = await lerComPrazoUI(
-          clientes.where("codigoAtivacao", "==", chave).limit(2).get(),
-        );
-        if (lista.docs.length > 1)
-          throw Error("Mais de uma conta tem esse CDA. Busque pelo celular.");
-        doc = lista.docs[0];
-      }
+      const porCelular = chave.length === 11;
+      const [lista, direto] = await lerComPrazoUI(
+        Promise.all([
+          clientes
+            .where(porCelular ? "telefone" : "codigoAtivacao", "==", chave)
+            .limit(11)
+            .get(),
+          porCelular ? clientes.doc(chave).get() : null,
+        ]),
+      );
       if (!janela.open) return;
-      if (!doc?.exists) {
-        resultado.textContent = "Cliente não encontrado.";
-        return;
+      const docs = direto?.exists ? [direto, ...lista.docs] : lista.docs;
+      const contas = new Map(docs.map((doc) => [doc.id, { ...doc.data(), id: doc.id }]));
+      status.textContent = !contas.size
+        ? "Cliente não encontrado."
+        : contas.size > 10
+          ? "Mais de 10 contas encontradas. Use o outro dado para refinar a busca."
+          : "";
+      for (const conta of [...contas.values()].slice(0, 10)) {
+        const cartao = document.createElement("article");
+        const nome = document.createElement("strong");
+        nome.textContent = conta.nome || conta.nomeReal || "Cliente";
+        const dados = document.createElement("p");
+        const telefone = String(
+          conta.telefone || (/^\d{11}$/.test(conta.id) ? conta.id : ""),
+        ).replace(/\D/g, "");
+        dados.textContent = [
+          telefone.length === 11 ? telefone.replace(/^(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3") : "",
+          conta.codigoAtivacao ? `CDA ${conta.codigoAtivacao}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const usar = document.createElement("button");
+        usar.type = "button";
+        usar.textContent = "Usar esta conta";
+        usar.setAttribute("aria-label", `Usar a conta de ${nome.textContent}`);
+        usar.onclick = () => selecionar(conta);
+        cartao.append(nome);
+        if (dados.textContent) cartao.append(dados);
+        cartao.append(usar);
+        resultado.append(cartao);
       }
-      const conta = { ...doc.data(), id: doc.id };
-      const nome = document.createElement("strong");
-      nome.textContent = conta.nome || conta.nomeReal || "Cliente";
-      const usar = document.createElement("button");
-      usar.type = "button";
-      usar.textContent = "Usar esta conta";
-      usar.onclick = () => {
-        janela.close();
-        aoSelecionar(conta);
-      };
-      resultado.replaceChildren(nome, usar);
     } catch (erro) {
-      if (janela.open) resultado.textContent = erro.message || "Não foi possível buscar o cliente.";
+      if (janela.open) status.textContent = erro.message || "Não foi possível buscar o cliente.";
     } finally {
       buscar.disabled = false;
     }

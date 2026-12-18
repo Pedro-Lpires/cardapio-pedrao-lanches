@@ -310,6 +310,7 @@ function montarCheckoutUI() {
           ),
         );
       } catch (e) {
+        if (mostrarAlternativasEntregaUI(e)) return;
         mostrarAvisoUI(e.message, "entregaDistante");
         return;
       }

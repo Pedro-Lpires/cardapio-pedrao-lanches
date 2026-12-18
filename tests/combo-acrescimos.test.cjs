@@ -9,6 +9,7 @@ const campo = (id) => (campos[id] ??= { textContent: "0", value: "", style: {}, 
 const opcao = { dataset: { id: "carne", nome: "Hambúrguer", preco: "8" } };
 const ctx = vm.createContext({
   escaparOperacao: (texto) => String(texto),
+  moedaOperacao: (valor) => "R$ " + Number(valor).toFixed(2),
   configuracaoTodosComboAuto: null,
   configuracoesLanchesComboAuto: {},
   adicionaisAutoatendimento: [{ id: "carne", nome: "Hambúrguer", preco: 8 }],
@@ -23,6 +24,7 @@ const ctx = vm.createContext({
   alert() {},
   document: { getElementById: campo, querySelector: () => null, querySelectorAll: () => [opcao] },
 });
+vm.runInContext(fs.readFileSync("js/loja-regras.js", "utf8"), ctx);
 const operacao = fs.readFileSync("js/operacao.js", "utf8");
 vm.runInContext(
   operacao.slice(

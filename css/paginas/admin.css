@@ -4,7 +4,7 @@
  */
 @import url("../variaveis.css?v=20261025-2");
 @import url("../base.css?v=20261025-2");
-@import url("../admin.css?v=20261109-1");
+@import url("../admin.css?v=20261217-4");
 @import url("../tema.css?v=20261025-2");
 @import url("../operacao.css?v=20261102-6");
 @import url("../mobile.css?v=20261025-2");
@@ -13,4 +13,4 @@
 
 @import url("../componentes/suporte-cliente.css?v=20261029-2");
 
-@import url("../componentes/loja-controle.css?v=20261213-2");
+@import url("../componentes/loja-controle.css?v=20261217-6");

@@ -73,7 +73,7 @@ function permitirTipoPedidoLojaUI(tipo) {
   return false;
 }
 
-async function conferirLojaNaTransacaoUI(transacao, tipo) {
+async function conferirLojaNaTransacaoUI(transacao, tipo, itens = []) {
   const doc = await transacao.get(db.collection("config").doc("loja"));
   if (!estadoCanalLojaUI(doc.exists ? doc.data() : {}, "site").aberta) {
     const erro = new Error("A loja fechou antes da confirmação do pedido.");
@@ -85,13 +85,16 @@ async function conferirLojaNaTransacaoUI(transacao, tipo) {
     erro.code = "TIPO_INDISPONIVEL";
     throw erro;
   }
+  const cardapio = cardapioNoiteLojaUI(doc.exists ? doc.data() : {});
+  if (cardapio && itens.some((item) => !produtoNoCardapioLojaUI(item, cardapio)))
+    throw new Error("O cardápio desta noite mudou. Confira os itens do carrinho.");
 }
 
 async function salvarPedidoLojaAbertaUI(ref, pedido) {
   // A leitura participa da gravação: se o ADM fechar durante o envio,
   // a transação é refeita e não grava o pedido nem consome o cupom.
   await db.runTransaction(async (t) => {
-    await conferirLojaNaTransacaoUI(t, pedido.tipo);
+    await conferirLojaNaTransacaoUI(t, pedido.tipo, pedido.itens);
     if ((await t.get(ref)).exists) return;
     const registrarUso = await prepararUsoCupomAtomicoOperacao(
       t,

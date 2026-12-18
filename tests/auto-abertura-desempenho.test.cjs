@@ -148,6 +148,8 @@ const tick = () => new Promise(setImmediate);
     renderizados = [];
   const ctxCatalogo = vm.createContext({
     console,
+    clearTimeout,
+    setTimeout,
     sessaoAutoatendimentoAtual: { nome: "Teste", mesaNumero: 2, pedidoEnviado: false },
     agendarExpiracaoRascunhoAutoUI() {},
     atualizarIconeLoginAuto() {},
@@ -169,11 +171,12 @@ const tick = () => new Promise(setImmediate);
                   resolverAdicionais = r;
                 })
               : Promise.resolve({
-                  forEach: (fn) =>
-                    fn({
+                  docs: [
+                    {
                       id: "lanche",
                       data: () => ({ nome: "Lanche", categoria: "lanches", ativo: true }),
-                    }),
+                    },
+                  ],
                 });
           },
         }),
@@ -185,6 +188,9 @@ const tick = () => new Promise(setImmediate);
     "anteciparCardapioAutoUI",
     "carregarAdicionaisAutoatendimento",
     "carregarCardapioAutoatendimento",
+    "ajustarCatalogoProgramadoMesaUI",
+    "turnoCatalogoMesaUI",
+    "atualizarCatalogoProgramadoMesaUI",
   ])
     carregar(ctxCatalogo, "js/autoatendimento.js", nome);
   ctxCatalogo.lerComPrazoUI = (promessa) => promessa;

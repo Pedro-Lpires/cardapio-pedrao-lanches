@@ -13,6 +13,7 @@ const ctx = vm.createContext({
     }),
   },
   alert: (msg) => assert.fail(msg),
+  serializarOperacao: JSON.stringify,
   abrirPainelProduto: async () => {
     await Promise.resolve();
     painelPronto = true;

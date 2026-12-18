@@ -9,32 +9,66 @@ function horarioNoturnoEntregaUI(em = Date.now()) {
   );
   return hora >= 23 || hora < 6;
 }
-function taxaEntregaRegraUI(km, em = Date.now(), ajuste = null) {
+function tabelaPadraoEntregaUI() {
+  return {
+    dia: {
+      faixas: { 2: 600, 3: 700, 4: 800, 5: 1000, 6: 1100, 7: 1300, 8: 1400, 9: 1500, 10: 1600 },
+      porKm: 200,
+    },
+    noite: { faixas: { 2: 1000, 3: 1200, 4: 1500 }, limiteKm: 4 },
+    fimSemana: 100,
+  };
+}
+function valorFaixaEntregaUI(km, faixas) {
+  const chave = Object.keys(faixas || {})
+    .map(Number)
+    .sort((a, b) => a - b)
+    .find((limite) => km <= limite);
+  return [chave, faixas?.[chave]];
+}
+function conferirAlcanceEntregaUI(km, em = Date.now(), ajuste = null) {
   if (!Number.isFinite(km) || km < 0) throw Error("Confira a distância da entrega.");
-  const aumento = Number.isSafeInteger(ajuste?.centavos) ? ajuste.centavos / 100 : 0;
-  if (horarioNoturnoEntregaUI(em)) {
-    if (km > 4)
-      throw Error(
-        "Devido ao horário, não conseguiremos entregar na sua localidade. Você pode pedir para retirar ou comer no local.",
-      );
-    return Math.max(0, Math.round(((km <= 2 ? 10 : km <= 3 ? 12 : 15) + aumento) * 100) / 100);
+  const especial = ajuste?.especial;
+  const noturno = horarioNoturnoEntregaUI(em);
+  const limite =
+    especial?.limiteKm ??
+    (noturno ? (ajuste?.padrao?.noite?.limiteKm ?? 4) : ajuste?.padrao?.dia?.limiteKm);
+  if (especial?.ativa === false)
+    throw Object.assign(Error("As entregas estão indisponíveis nesta noite."), {
+      codigo: "ENTREGA_INDISPONIVEL",
+    });
+  if (Number.isFinite(limite) && km > limite)
+    throw Object.assign(
+      Error(
+        especial?.limiteKm
+          ? `Nesta noite entregamos até ${limite} km.`
+          : noturno
+            ? `Devido ao horário, entregamos até ${limite} km.`
+            : `Nosso limite de entrega é de ${limite} km.`,
+      ),
+      { codigo: "LIMITE_ENTREGA", limiteKm: limite, distanciaKm: km },
+    );
+  return noturno;
+}
+function taxaEntregaRegraUI(km, em = Date.now(), ajuste = null) {
+  const noturno = conferirAlcanceEntregaUI(km, em, ajuste);
+  const especial = ajuste?.especial;
+  const padrao = tabelaPadraoEntregaUI();
+  const dia = { ...padrao.dia, ...ajuste?.padrao?.dia };
+  const noite = { ...padrao.noite, ...ajuste?.padrao?.noite };
+  if (especial?.modo === "faixas") {
+    const [, valor] = valorFaixaEntregaUI(km, especial.faixas);
+    return (valor ?? Math.round(km * (especial.porKm ?? dia.porKm))) / 100;
   }
-  const limites = [
-    [2, 6],
-    [3, 7],
-    [4, 8],
-    [5, 10],
-    [6, 11],
-    [7, 13],
-    [8, 14],
-    [9, 15],
-    [10, 16],
-  ];
-  const faixa = limites.find(([limite]) => km <= limite);
-  const valorDaFaixa = ajuste?.faixas?.[faixa?.[0]];
-  let taxa = Number.isSafeInteger(valorDaFaixa)
-    ? valorDaFaixa / 100
-    : (faixa?.[1] ?? km * 2) + aumento;
+  const aumento = especial?.modo === "acrescimo" ? especial.centavos : ajuste?.centavos;
+  const [faixa, valorDia] = valorFaixaEntregaUI(km, dia.faixas);
+  const [, valorNoite] = valorFaixaEntregaUI(km, noite.faixas);
+  const valorExclusivo = noturno ? null : ajuste?.faixas?.[faixa];
+  let taxa = Number.isSafeInteger(valorExclusivo)
+    ? valorExclusivo
+    : ((noturno ? valorNoite : valorDia) ?? valorDia ?? Math.round(km * dia.porKm));
+  if (!Number.isSafeInteger(valorExclusivo) && Number.isSafeInteger(aumento)) taxa += aumento;
+  if (noturno) return Math.max(0, taxa) / 100;
   const partes = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Cuiaba",
     weekday: "short",
@@ -61,8 +95,8 @@ function taxaEntregaRegraUI(km, em = Date.now(), ajuste = null) {
     feriados.includes(parte("day") + "/" + parte("month")) ||
     ajuste?.feriado === true
   )
-    taxa++;
-  return Math.max(0, Math.round((taxa + Number.EPSILON) * 100) / 100);
+    taxa += ajuste?.padrao?.fimSemana ?? padrao.fimSemana;
+  return Math.max(0, taxa) / 100;
 }
 function validarMinimoEntregaUI(km, valorProdutos) {
   if (km > 11 && Math.round(Number(valorProdutos || 0) * 100) < 5000)
@@ -71,4 +105,10 @@ function validarMinimoEntregaUI(km, valorProdutos) {
     );
 }
 if (typeof module !== "undefined" && module.exports)
-  module.exports = { horarioNoturnoEntregaUI, taxaEntregaRegraUI, validarMinimoEntregaUI };
+  module.exports = {
+    horarioNoturnoEntregaUI,
+    tabelaPadraoEntregaUI,
+    conferirAlcanceEntregaUI,
+    taxaEntregaRegraUI,
+    validarMinimoEntregaUI,
+  };

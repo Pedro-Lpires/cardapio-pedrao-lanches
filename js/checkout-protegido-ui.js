@@ -91,6 +91,9 @@ function criarCheckoutProtegidoUI({
     if (!r.ok)
       throw Object.assign(Error(retorno.erro || "Não foi possível conferir o pedido."), {
         status: r.status,
+        codigo: retorno.codigo,
+        limiteKm: retorno.limiteKm,
+        distanciaKm: retorno.distanciaKm,
       });
     if ((auth.currentUser?.uid || null) !== uid)
       throw Error("A conta mudou durante o envio. Confira seu histórico antes de continuar.");

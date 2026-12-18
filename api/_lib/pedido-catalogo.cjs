@@ -1,5 +1,6 @@
 /* Reconstrói a compra com o catálogo do servidor. Nunca usa preços ou nomes enviados como autoridade. */
 const { ErroRecuperacao } = require("./recuperacao-acesso.cjs");
+const { precoAdicionalProdutoLojaUI, produtoNoCardapioLojaUI } = require("../../js/loja-regras.js");
 const normalizar = (v) =>
   String(v || "")
     .normalize("NFD")
@@ -43,7 +44,7 @@ function reconstruirItensPedido(
   entradas,
   produtos,
   adicionais,
-  { local = false, banners = [] } = {},
+  { local = false, banners = [], cardapio = null, itensExistentes = [] } = {},
 ) {
   if (!Array.isArray(entradas) || !entradas.length || entradas.length > 50)
     throw new ErroRecuperacao(400, "Seu pedido deve ter de 1 a 50 itens.");
@@ -52,7 +53,7 @@ function reconstruirItensPedido(
     entrada.id
       ? extras.get(String(entrada.id))
       : adicionais.find((a) => normalizar(a.nome) === normalizar(entrada.nome));
-  function lerExtras(lista) {
+  function lerExtras(produto, lista) {
     if (lista == null) return [];
     if (!Array.isArray(lista) || lista.length > 30)
       throw new ErroRecuperacao(400, "Confira os acréscimos.");
@@ -65,12 +66,20 @@ function reconstruirItensPedido(
       return {
         id: a.id,
         nome: a.nome,
-        preco: moeda(a.preco) / 100,
+        preco: moeda(precoAdicionalProdutoLojaUI(produto, a)) / 100,
         qtd: inteiro(e.qtd ?? e.quantidade, 20),
       };
     });
   }
   let unidades = 0;
+  const quantidadesExistentes = new Map();
+  for (const item of itensExistentes || []) {
+    const id = item.produtoId;
+    quantidadesExistentes.set(
+      id,
+      (quantidadesExistentes.get(id) || 0) + Number(item.quantidade || 0),
+    );
+  }
   return entradas.map((entrada) => {
     if (!entrada || typeof entrada !== "object") throw new ErroRecuperacao(400, "Item inválido.");
     const p = entrada.produtoId
@@ -83,6 +92,15 @@ function reconstruirItensPedido(
     if (!disponivel(p))
       throw new ErroRecuperacao(409, "Um item mudou ou não está disponível. Reabra seu carrinho.");
     const quantidade = inteiro(entrada.quantidade ?? entrada.qtd);
+    if (!produtoNoCardapioLojaUI(p, cardapio)) {
+      const saldo = (quantidadesExistentes.get(p.id) || 0) - quantidade;
+      if (saldo < 0)
+        throw new ErroRecuperacao(
+          409,
+          `${p.nome} está fora do cardápio desta noite. Confira o carrinho.`,
+        );
+      quantidadesExistentes.set(p.id, saldo);
+    }
     unidades += quantidade;
     if (unidades > 100)
       throw new ErroRecuperacao(400, "O pedido ultrapassou o limite de unidades. Fale com a loja.");
@@ -119,7 +137,7 @@ function reconstruirItensPedido(
     const precoBase = moeda(escolhido ? p[escolhido[1]] : p.preco);
     if (precoBase === 0)
       throw new ErroRecuperacao(409, "O preço deste item precisa ser conferido pela loja.");
-    const itemExtras = lerExtras(entrada.adicionais);
+    const itemExtras = lerExtras(p, entrada.adicionais);
     if (!["lanches", "batatas"].includes(p.categoria) && itemExtras.length)
       throw new ErroRecuperacao(400, "Este item não aceita esses acréscimos.");
     let lanchesCombo = [],
@@ -148,7 +166,7 @@ function reconstruirItensPedido(
         const numero = inteiro(c.numero ?? i + 1, qtdLanches);
         if (vistos.has(numero)) throw new ErroRecuperacao(400, "Um lanche do combo está repetido.");
         vistos.add(numero);
-        return { numero, adicionais: lerExtras(c.adicionais), observacao: texto(c.observacao) };
+        return { numero, adicionais: lerExtras(p, c.adicionais), observacao: texto(c.observacao) };
       });
     }
     const personalizado = itemExtras.length || lanchesCombo.some((l) => l.adicionais.length);

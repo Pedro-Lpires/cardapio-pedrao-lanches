@@ -637,7 +637,8 @@ async function abrirItemEdicaoUI(p, indice, aoMudar, novo = null) {
             const atual = (g.adicionais || []).find(
               (x) => (x.id && x.id === a.id) || x.nome === a.nome,
             );
-            return `<label class="editor-extra-linha-ui"><span>${escaparOperacao(a.nome)} · ${moedaOperacao(atual?.preco ?? a.preco)}</span><input type="number" min="0" max="20" step="1" data-extra="${escaparOperacao(a.id || a.nome)}" data-nome="${escaparOperacao(a.nome)}" data-preco="${Number(atual?.preco ?? a.preco ?? 0)}" value="${Number(atual?.qtd || 0)}" aria-label="Quantidade de ${escaparOperacao(a.nome)}"></label>`;
+            const preco = Number(atual?.preco ?? precoAdicionalProdutoLojaUI(produto, a)) || 0;
+            return `<label class="editor-extra-linha-ui"><span>${escaparOperacao(a.nome)} · ${moedaOperacao(preco)}</span><input type="number" min="0" max="20" step="1" data-extra="${escaparOperacao(a.id || a.nome)}" data-nome="${escaparOperacao(a.nome)}" data-preco="${preco}" value="${Number(atual?.qtd || 0)}" aria-label="Quantidade de ${escaparOperacao(a.nome)}"></label>`;
           })
           .join("")}</details>`;
       })

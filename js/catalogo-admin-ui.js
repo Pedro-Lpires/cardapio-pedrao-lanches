@@ -288,16 +288,116 @@ function atualizarCategoriaProdutoCatalogoUI(prefixo) {
   adicionais
     .querySelectorAll("input[type=radio]")
     .forEach((r) => (r.closest("label").hidden = !permite));
-  const lista = document.getElementById(
+  atualizarPrecosAdicionaisProdutoCatalogoUI(prefixo);
+}
+function listaAdicionaisProdutoCatalogoUI(prefixo) {
+  return document.getElementById(
     prefixo === "produto-" ? "lista-adicionais-produto" : "edit-lista-adicionais-produto",
   );
-  if (lista) {
-    const nome = prefixo === "produto-" ? "modo-adicional" : "edit-modo-adicional";
-    lista.style.display =
-      permite && form.querySelector('input[name="' + nome + '"]:checked')?.value === "selecionar"
-        ? "block"
-        : "none";
+}
+async function carregarSelecaoAdicionaisCatalogoUI(prefixo, produto = {}) {
+  const lista = listaAdicionaisProdutoCatalogoUI(prefixo);
+  if (!lista?.closest(".catalogo-form-produto")) return;
+  lista.parentElement.querySelector(".catalogo-precos-adicionais")?.remove();
+  lista.replaceChildren();
+  const painel = document.createElement("div");
+  painel.className = "catalogo-precos-adicionais";
+  painel.hidden = true;
+  lista.after(painel);
+  let snap;
+  try {
+    snap = await db.collection("adicionais").where("ativo", "==", true).get();
+  } catch (erro) {
+    if (painel.isConnected)
+      avisoOperacao("Não foi possível carregar os acréscimos. Reabra o produto.");
+    return;
   }
+  if (!painel.isConnected) return;
+
+  const precos = produto.precosAdicionais || {};
+  const id = prefixo + "precos-adicionais";
+  painel.innerHTML = `
+    <label class="check-adicional-produto">
+      <input type="checkbox" id="${id}" aria-controls="${id}-campos">
+      Preços personalizados
+    </label>
+    <div id="${id}-campos" class="catalogo-precos-campos" hidden>
+      <p>Deixe em branco para usar o preço padrão.</p>
+    </div>`;
+  painel.querySelector("input").checked = Object.keys(precos).length > 0;
+  const campos = painel.querySelector(".catalogo-precos-campos");
+  const classe = prefixo === "produto-" ? "check-adicional-item" : "edit-check-adicional-item";
+  snap.forEach((doc) => {
+    const adicional = doc.data();
+    const escolha = document.createElement("label");
+    escolha.className = "check-adicional-produto";
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = classe;
+    check.value = doc.id;
+    check.checked = produto.adicionaisPermitidos?.includes(doc.id) || false;
+    escolha.append(check, adicional.nome || "");
+    lista.append(escolha);
+
+    const linha = document.createElement("label");
+    linha.className = "catalogo-preco-adicional";
+    linha.dataset.adicional = doc.id;
+    linha.dataset.cheddar = String(adicional.nome || "")
+      .toLowerCase()
+      .includes("cheddar");
+    linha.innerHTML = `
+      <span><strong>${escaparOperacao(adicional.nome)}</strong>
+        <small>Padrão ${moedaOperacao(adicional.preco)}</small></span>
+      <span><small>Neste produto (R$)</small>
+        <input type="number" min="0" max="100000" step="0.01" inputmode="decimal"
+          aria-label="Preço de ${escaparOperacao(adicional.nome)} neste produto em reais"></span>`;
+    if (Object.hasOwn(precos, doc.id)) linha.querySelector("input").value = precos[doc.id];
+    campos.append(linha);
+  });
+  atualizarPrecosAdicionaisProdutoCatalogoUI(prefixo);
+}
+function atualizarPrecosAdicionaisProdutoCatalogoUI(prefixo) {
+  const lista = listaAdicionaisProdutoCatalogoUI(prefixo);
+  const grupo = lista.parentElement;
+  const categoria = document.getElementById(prefixo + "categoria").value;
+  const permite =
+    categoria !== "bebidas" && document.getElementById(prefixo + "adicionais").checked;
+  const selecionar = grupo.querySelector('input[type="radio"]:checked')?.value === "selecionar";
+  lista.style.display = permite && selecionar ? "block" : "none";
+  const painel = grupo.querySelector(".catalogo-precos-adicionais");
+  const ativar = painel?.querySelector('input[type="checkbox"]');
+  if (!ativar) return;
+  const selecionados = new Set([...lista.querySelectorAll("input:checked")].map((c) => c.value));
+  const linhas = [...painel.querySelectorAll("[data-adicional]")];
+  for (const linha of linhas) {
+    linha.hidden = selecionar
+      ? !selecionados.has(linha.dataset.adicional)
+      : categoria === "batatas" && linha.dataset.cheddar !== "true";
+  }
+  painel.hidden = !permite || linhas.every((linha) => linha.hidden);
+  painel.querySelector(".catalogo-precos-campos").hidden = !ativar.checked;
+}
+function lerPrecosAdicionaisProdutoCatalogoUI(prefixo) {
+  const categoria = document.getElementById(prefixo + "categoria").value;
+  if (categoria === "bebidas" || !document.getElementById(prefixo + "adicionais").checked)
+    return {};
+  const lista = listaAdicionaisProdutoCatalogoUI(prefixo);
+  const painel = lista.parentElement.querySelector(".catalogo-precos-adicionais");
+  const ativar = painel?.querySelector('input[type="checkbox"]');
+  if (!ativar) throw Error("Aguarde os acréscimos carregarem para salvar o produto.");
+  if (!ativar.checked || painel.hidden) return {};
+  const entradas = [];
+  for (const linha of painel.querySelectorAll(".catalogo-preco-adicional:not([hidden])")) {
+    const campo = linha.querySelector("input");
+    if (!campo.validity.valid) {
+      campo.focus();
+      throw Error(
+        "Informe um preço válido para " + linha.querySelector("strong").textContent + ".",
+      );
+    }
+    if (campo.value !== "") entradas.push([linha.dataset.adicional, campo.valueAsNumber]);
+  }
+  return Object.fromEntries(entradas);
 }
 function salvarDescricaoCarneCatalogoUI(produto, prefixo) {
   if (!produto.descricao.includes(marcadorCarneDescricaoOperacao)) {

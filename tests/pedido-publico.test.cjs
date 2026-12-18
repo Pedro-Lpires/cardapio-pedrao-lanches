@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { criarFreteRota, criarLimitadorFreteRota } = require("../api/_lib/frete-rota.cjs");
+const { criarHandlerPedidoPublico } = require("../api/pedido-publico.js");
 const {
   criarServicoPedidoPublico,
   taxaPedido,
@@ -367,6 +368,52 @@ if (require.main === module)
       assert.equal(noturno.frete.taxaEntrega, 15);
       distancia = 4100;
       await assert.rejects(teste.servico.frete({ pedido: entregaRota }), /Devido ao horário/);
+      em = Date.parse("2026-12-25T18:30:00-04:00");
+      teste.registros.set("config/loja", {
+        aberta: true,
+        excecoes: {
+          "2026-12-25": {
+            ativo: true,
+            abre: "18:00",
+            fecha: "04:00",
+            entrega: {
+              ativa: true,
+              limiteKm: 4,
+              modo: "faixas",
+              faixas: { 2: 1000, 3: 1500, 4: 2000 },
+            },
+          },
+        },
+      });
+      const api = criarHandlerPedidoPublico({
+        obterServico: () => teste.servico,
+        estaConfigurado: () => true,
+      });
+      const cotar = async () => {
+        const res = { setHeader() {}, end: (texto) => (res.body = JSON.parse(texto)) };
+        await api(
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: { acao: "frete", pedido: entregaRota },
+          },
+          res,
+        );
+        return res;
+      };
+      distancia = 4000;
+      assert.equal((await cotar()).body.frete.taxaEntrega, 20);
+      distancia = 4001;
+      const bloqueada = await cotar();
+      assert.equal(bloqueada.statusCode, 400);
+      assert.deepEqual(bloqueada.body, {
+        erro: "Nesta noite entregamos até 4 km.",
+        codigo: "LIMITE_ENTREGA",
+        limiteKm: 4,
+        distanciaKm: 4.001,
+      });
+      teste.registros.set("config/loja", { aberta: true });
+      em = Date.parse("2026-11-04T03:10:00Z");
       distancia = null;
       await assert.rejects(teste.servico.frete({ pedido: entregaRota }), (e) => e.status === 503);
       const limitar = criarLimitadorFreteRota(teste.db);

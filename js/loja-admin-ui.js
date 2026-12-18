@@ -7,13 +7,13 @@ function abrirAgendaLojaFinanceiroUI() {
   return abrirControleLojaUI(true);
 }
 
-function editarPrecosNoiteLojaUI(atuais, salvar) {
+function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
   const box = janelaProducaoOperacao("precos-noite-loja", "Preços da noite");
   box.classList.add("controle-loja-ui");
   const precos = { ...atuais };
   const mostrar = () => {
-    box.innerHTML = `<div class="controle-loja-acoes"><button type="button" data-produtos>Itens</button><button type="button" data-entrega>Taxa de entrega</button></div>
-      <p>Itens: ${precos.produtos ? "ajuste definido" : "seguir a regra anterior"} · Entrega: ${precos.entrega ? "ajuste definido" : "seguir a regra anterior"}.</p>
+    box.innerHTML = `<div class="controle-loja-acoes"><button type="button" data-produtos>Itens</button><button type="button" data-entrega ${somenteItens ? "hidden" : ""}>Taxa de entrega</button></div>
+      <p>Itens: ${precos.produtos ? "ajuste definido" : "seguir a regra anterior"}.${somenteItens ? "" : " Entrega: " + (precos.entrega ? "ajuste definido." : "seguir a regra anterior.")}</p>
       <div data-editor></div><button type="button" data-concluir>Aplicar à programação</button>`;
     box.querySelector("[data-concluir]").onclick = () => {
       const formulario = box.querySelector("[data-editor] form");
@@ -172,6 +172,9 @@ async function abrirControleLojaUI(programacao = false) {
     let excecoes = { ...(config.excecoes || {}) };
     let feriadosAgenda = { ...(config.feriados || {}) };
     let precosData = {};
+    let cardapioData = null;
+    let entregaData = null;
+    let visoes;
     const mostrarEstado = () => {
       const geral = box.querySelector('[data-acao="alternar"]');
       if (geral)
@@ -233,10 +236,20 @@ async function abrirControleLojaUI(programacao = false) {
     });
     if (!programacao) {
       box.querySelector("form").remove();
+      const atalho = document.createElement("button");
+      atalho.type = "button";
+      atalho.textContent = "Programar";
+      atalho.onclick = () => abrirFinanceiroAdmin(true);
+      box.append(atalho);
       mostrarEstado();
       return;
     }
     const areaEspecial = box.querySelector("fieldset:last-of-type");
+    if (typeof areaEspecial.insertAdjacentHTML === "function")
+      areaEspecial.parentElement.insertAdjacentHTML(
+        "afterbegin",
+        '<div class="loja-visoes" role="group" aria-label="Visões da agenda"><button type="button" data-visao-agenda="semana">Semana</button><button type="button" data-visao-agenda="mes">Mês</button><button type="button" data-visao-agenda="ano">Ano</button><button type="button" data-visao-agenda="data">Data especial</button></div><div class="loja-calendario" data-calendario hidden></div>',
+      );
     if (typeof areaEspecial.insertAdjacentHTML === "function")
       areaEspecial.insertAdjacentHTML(
         "afterbegin",
@@ -245,8 +258,12 @@ async function abrirControleLojaUI(programacao = false) {
     if (typeof areaEspecial.insertAdjacentHTML === "function")
       areaEspecial.insertAdjacentHTML(
         "beforeend",
-        '<div class="loja-dia"><label class="loja-check"><input type="checkbox" data-feriado>Esta data é um feriado</label><label class="loja-check"><input type="checkbox" data-herdar-horario>Usar horário padrão dos feriados</label><button type="button" data-precos-data>Preços desta data</button></div>',
+        '<div class="loja-dia"><label class="loja-check"><input type="checkbox" data-feriado>Esta data é um feriado</label><label class="loja-check"><input type="checkbox" data-herdar-horario>Usar horário padrão dos feriados</label><div class="loja-config-data"><button type="button" data-precos-data>Preços desta data</button><button type="button" data-cardapio-data>Cardápio da data</button><button type="button" data-entrega-data>Entrega da data</button></div><small data-resumo-data></small></div>',
       );
+    areaEspecial.append(
+      box.querySelector("[data-adicionar]"),
+      box.querySelector("[data-excecoes]"),
+    );
     box.querySelector("[data-feriados]").onclick = () => {
       const editor = janelaProducaoOperacao("config-feriados-loja", "Todos os feriados");
       editor.classList.add("controle-loja-ui");
@@ -282,12 +299,48 @@ async function abrirControleLojaUI(programacao = false) {
       campoHerdarHorario.disabled = !campoFeriado.checked;
     };
     campoFeriado.onchange();
+    const resumoData = () => {
+      box.querySelector("[data-resumo-data]").textContent = [
+        cardapioData ? cardapioData.length + " item(ns) selecionado(s)" : "Cardápio completo",
+        entregaData?.ativa === false
+          ? "Sem entrega"
+          : entregaData?.limiteKm
+            ? "Entrega até " + entregaData.limiteKm + " km"
+            : "Alcance padrão",
+        entregaData?.modo === "faixas"
+          ? "Valores por faixa"
+          : entregaData?.modo === "acrescimo"
+            ? "Acréscimo na entrega"
+            : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    };
     box.querySelector("[data-precos-data]").onclick = () =>
-      editarPrecosNoiteLojaUI(precosData, (precos) => {
-        precosData = precos;
+      editarPrecosNoiteLojaUI(
+        precosData,
+        (precos) => {
+          precosData = precos;
+          status.textContent =
+            "Preços guardados. Adicione ou substitua a data e salve a programação.";
+        },
+        true,
+      );
+    box.querySelector("[data-cardapio-data]").onclick = () =>
+      editarCardapioDataLojaUI(cardapioData, (cardapio) => {
+        cardapioData = cardapio;
+        resumoData();
         status.textContent =
-          "Preços guardados. Adicione ou substitua a data e salve a programação.";
+          "Cardápio guardado. Adicione ou substitua a data e salve a programação.";
       });
+    box.querySelector("[data-entrega-data]").onclick = () =>
+      editarEntregaDataLojaUI(entregaData, config.entregaPadrao, (entrega) => {
+        entregaData = entrega;
+        resumoData();
+        status.textContent =
+          "Entrega guardada. Adicione ou substitua a data e salve a programação.";
+      });
+    resumoData();
     const semana = config.horarios || horariosPadraoLojaUI();
     box.querySelector("[data-semana]").innerHTML = [
       "Domingo",
@@ -303,6 +356,29 @@ async function abrirControleLojaUI(programacao = false) {
         return `<div class="loja-dia" data-dia="${i}"><label class="loja-check"><input type="checkbox" data-ativo ${h.ativo ? "checked" : ""}>${nome}</label><div class="loja-horas"><label>Abre<input aria-label="Abre ${nome}" type="time" data-abre value="${escaparOperacao(h.abre || "18:00")}" required></label><label>Fecha<input aria-label="Fecha ${nome}" type="time" data-fecha value="${escaparOperacao(h.fecha || "01:00")}" required></label></div></div>`;
       })
       .join("");
+    const editarData = (data) => {
+      const regra = excecoes[data];
+      const horario = horarioDiaLojaUI({ ...config, excecoes, feriados: feriadosAgenda }, data);
+      box.querySelector("[data-data]").value = data;
+      box.querySelector("[data-nome]").value = regra?.nome || "";
+      box.querySelector("[data-folga]").checked = regra?.ativo === false;
+      campoFeriado.checked = regra?.feriado === true;
+      campoFeriado.onchange();
+      campoHerdarHorario.checked = regra?.herdarHorario === true;
+      precosData = { ...regra?.precos };
+      cardapioData = regra?.cardapio || null;
+      entregaData = regra?.entrega || null;
+      box.querySelector("fieldset:last-of-type [data-abre]").value =
+        regra?.abre || horario?.abre || "18:00";
+      box.querySelector("fieldset:last-of-type [data-fecha]").value =
+        regra?.fecha || horario?.fecha || "01:00";
+      resumoData();
+      box.querySelector("[data-data]").focus();
+      status.textContent = regra ? "Edite a data, adicione à agenda e salve os horários." : "";
+    };
+    box.querySelector("[data-data]").onchange = (e) => {
+      if (excecoes[e.target.value]) editarData(e.target.value);
+    };
     const mostrarExcecoes = () => {
       const area = box.querySelector("[data-excecoes]");
       area.replaceChildren();
@@ -323,7 +399,7 @@ async function abrirControleLojaUI(programacao = false) {
         const horario = document.createElement("p");
         const h = horarioDiaLojaUI({ ...config, excecoes, feriados: feriadosAgenda }, data);
         const intervalo = intervaloLojaUI(data, h);
-        horario.textContent = `${data.split("-").reverse().join("/")} · ${h?.ativo ? h.abre + " até " + h.fecha + (intervalo && dataLojaUI(intervalo.fim) !== data ? " de " + dataLojaUI(intervalo.fim).split("-").reverse().join("/") : "") : "Não abrir nessa noite"}${regra.precos ? " · Preços próprios" : ""}`;
+        horario.textContent = `${data.split("-").reverse().join("/")} · ${h?.ativo ? h.abre + " até " + h.fecha + (intervalo && dataLojaUI(intervalo.fim) !== data ? " de " + dataLojaUI(intervalo.fim).split("-").reverse().join("/") : "") : "Não abrir nessa noite"}${regra.precos ? " · Preços próprios" : ""}${regra.cardapio ? " · " + regra.cardapio.length + " itens" : ""}${regra.entrega?.ativa === false ? " · Sem entrega" : regra.entrega?.limiteKm ? " · Entrega até " + regra.entrega.limiteKm + " km" : ""}`;
         const selo = document.createElement("small");
         const salva =
           serializarOperacao(config.excecoes?.[data] || null) === serializarOperacao(regra);
@@ -340,19 +416,7 @@ async function abrirControleLojaUI(programacao = false) {
         const editar = document.createElement("button");
         editar.type = "button";
         editar.textContent = "Editar";
-        editar.onclick = () => {
-          box.querySelector("[data-data]").value = data;
-          box.querySelector("[data-nome]").value = regra.nome || "";
-          box.querySelector("[data-folga]").checked = !regra.ativo;
-          campoFeriado.checked = regra.feriado === true;
-          campoFeriado.onchange();
-          campoHerdarHorario.checked = regra.herdarHorario === true;
-          precosData = { ...regra.precos };
-          box.querySelector("fieldset:last-of-type [data-abre]").value = regra.abre || "18:00";
-          box.querySelector("fieldset:last-of-type [data-fecha]").value = regra.fecha || "01:00";
-          box.querySelector("[data-data]").focus();
-          status.textContent = "Edite a data, adicione à agenda e salve os horários.";
-        };
+        editar.onclick = () => editarData(data);
         const remover = document.createElement("button");
         remover.type = "button";
         remover.textContent = "Remover";
@@ -365,6 +429,7 @@ async function abrirControleLojaUI(programacao = false) {
         linha.append(texto, acoes);
         area.append(linha);
       }
+      visoes?.desenhar();
     };
     box.querySelector("[data-adicionar]").onclick = () => {
       const data = box.querySelector("[data-data]").value;
@@ -381,6 +446,8 @@ async function abrirControleLojaUI(programacao = false) {
       if (campoFeriado.checked) regra.feriado = true;
       if (regra.feriado && regra.ativo && campoHerdarHorario.checked) regra.herdarHorario = true;
       if (Object.keys(precosData).length) regra.precos = precosData;
+      if (cardapioData) regra.cardapio = cardapioData;
+      if (entregaData) regra.entrega = entregaData;
       if (regra.ativo && !intervaloLojaUI(data, regra)) {
         status.textContent = "Informe abertura e fechamento.";
         return;
@@ -393,6 +460,9 @@ async function abrirControleLojaUI(programacao = false) {
       campoFeriado.onchange();
       box.querySelector("[data-folga]").checked = false;
       precosData = {};
+      cardapioData = null;
+      entregaData = null;
+      resumoData();
       status.textContent = "Data adicionada. Salve os horários para aplicar.";
     };
     box.querySelector("form").onsubmit = async (e) => {
@@ -432,6 +502,8 @@ async function abrirControleLojaUI(programacao = false) {
     };
     mostrarEstado();
     mostrarExcecoes();
+    if (typeof montarVisoesAgendaLojaUI === "function")
+      visoes = montarVisoesAgendaLojaUI(box, () => excecoes, editarData);
   } catch (e) {
     box.textContent = "Não foi possível abrir o controle da loja: " + e.message;
   }

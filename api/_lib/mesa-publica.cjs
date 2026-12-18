@@ -4,6 +4,7 @@ const {
   estadoCanalLojaUI,
   modoPagamentoLojaUI,
   precosNoiteLojaUI,
+  turnosCardapioLojaUI,
 } = require("../../js/loja-regras.js");
 const { ErroRecuperacao } = require("./recuperacao-acesso.cjs");
 const { diaPedido } = require("./pedido-publico.cjs");
@@ -138,9 +139,11 @@ function criarServicoMesaPublica({
     const config = loja.data() || {};
     const modo = modoPagamentoLojaUI(config, "mesa");
     const precos = precosNoiteLojaUI(config, agora()).produtos;
+    const turnosCardapio = turnosCardapioLojaUI(config, agora());
     return {
       mesa: { id: ref.id, numero: d.mesa, ocupada: doc.exists && doc.data().ocupada === true },
       ...(precos ? { precosProdutos: precos } : {}),
+      ...(turnosCardapio.length ? { turnosCardapio } : {}),
       ...(modo !== "normal" ? { modoPagamento: modo } : {}),
       ...(anteciparMesa(modo) ? { pagamentoAntecipado: true } : {}),
     };
@@ -310,7 +313,7 @@ function criarServicoMesaPublica({
             409,
             "Encerre a cobrança anterior antes de atualizar os itens.",
           );
-        const itens = await preparar(t, loja.data() || {}, p.dataMs || agora()),
+        const itens = await preparar(t, loja.data() || {}, p.dataMs || agora(), p.itens),
           valorTotal = itens.reduce((s, i) => s + Math.round(i.subtotal * 100), 0) / 100;
         const recebido =
           (p.recebimentosPedido || []).reduce((s, r) => s + Math.round(r.valor * 100), 0) / 100;

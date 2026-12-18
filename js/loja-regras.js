@@ -49,6 +49,47 @@ function precosNoiteLojaUI(config = {}, em = Date.now()) {
   if (especial?.feriado) precos.entrega = { ...precos.entrega, feriado: true };
   return precos;
 }
+function cardapioNoiteLojaUI(config = {}, em = Date.now()) {
+  if (!config.excecoes) return null;
+  const noite = noiteLojaUI(config, em);
+  const cardapio = config.excecoes[noite?.dia]?.cardapio;
+  return Array.isArray(cardapio) ? cardapio : null;
+}
+function turnosCardapioLojaUI(config = {}, em = Date.now()) {
+  if (!config.excecoes) return [];
+  const turnos = [-86400000, 0, 86400000].flatMap((deslocamento) => {
+    const dia = dataLojaUI(em + deslocamento);
+    const intervalo = intervaloLojaUI(dia, horarioDiaLojaUI(config, dia));
+    if (!intervalo || intervalo.fim <= em) return [];
+    const cardapio = config.excecoes[dia]?.cardapio;
+    const precos = precosNoiteLojaUI(config, intervalo.inicio).produtos;
+    return [
+      {
+        ...intervalo,
+        cardapio: Array.isArray(cardapio) ? cardapio : null,
+        ...(precos ? { precos } : {}),
+      },
+    ];
+  });
+  return turnos.some((turno) => turno.cardapio || turno.precos) ? turnos : [];
+}
+function produtoNoCardapioLojaUI(produto, cardapio) {
+  return !Array.isArray(cardapio) || cardapio.includes(produto.produtoId || produto.id);
+}
+function regraEntregaDataLojaUI(config = {}, em = Date.now()) {
+  if (!config.excecoes) return null;
+  const noite = noiteLojaUI(config, em);
+  return config.excecoes[noite?.dia]?.entrega || null;
+}
+function politicaEntregaLojaUI(config = {}, em = Date.now()) {
+  const especial = regraEntregaDataLojaUI(config, em);
+  const anterior = precosNoiteLojaUI(config, em).entrega;
+  return {
+    ...(especial ? { feriado: anterior?.feriado } : anterior),
+    padrao: config.entregaPadrao,
+    especial,
+  };
+}
 function precificarProdutoLojaUI(produto, precos) {
   if (!precos) return produto;
   const especifico = precos.itens?.find((item) => item.id === produto.id);
@@ -64,6 +105,20 @@ function precificarProdutoLojaUI(produto, precos) {
   }
   return ajustado;
 }
+function adicionalPermitidoProdutoLojaUI(produto, adicional) {
+  return (
+    produto?.permiteAdicionais !== false &&
+    (produto?.modoAdicional !== "selecionar" ||
+      !!produto.adicionaisPermitidos?.includes(adicional.id))
+  );
+}
+function precoAdicionalProdutoLojaUI(produto, adicional) {
+  const precos = produto?.precosAdicionais;
+  const especial = precos && Object.hasOwn(precos, adicional.id) ? precos[adicional.id] : undefined;
+  return Number.isFinite(especial) && especial >= 0 && especial <= 100000
+    ? especial
+    : adicional.preco;
+}
 function estadoCanalLojaUI(config = {}, canal = "site", em = Date.now()) {
   const manual = config.canais?.[canal];
   if (typeof manual === "boolean") return { aberta: manual, modo: "manual" };
@@ -72,8 +127,10 @@ function estadoCanalLojaUI(config = {}, canal = "site", em = Date.now()) {
   if (noite) return { aberta: true, modo: "programado", inicio: noite.inicio, fim: noite.fim };
   return { aberta: false, modo: "programado" };
 }
-function tipoPedidoDisponivelLojaUI(config = {}, tipo) {
+function tipoPedidoDisponivelLojaUI(config = {}, tipo, em = Date.now()) {
   const chave = { Entrega: "entrega", Retirada: "retirada", Local: "local" }[tipo];
+  const especial = chave === "entrega" ? regraEntregaDataLojaUI(config, em)?.ativa : null;
+  if (typeof especial === "boolean") return especial;
   return !!chave && config.tiposPedido?.[chave] !== false;
 }
 function modoPagamentoLojaUI(config = {}, canal = "site") {
@@ -93,7 +150,12 @@ if (typeof module !== "undefined")
     horarioDiaLojaUI,
     noiteLojaUI,
     precosNoiteLojaUI,
+    cardapioNoiteLojaUI,
+    turnosCardapioLojaUI,
+    produtoNoCardapioLojaUI,
+    politicaEntregaLojaUI,
     precificarProdutoLojaUI,
+    precoAdicionalProdutoLojaUI,
     estadoCanalLojaUI,
     tipoPedidoDisponivelLojaUI,
     modoPagamentoLojaUI,

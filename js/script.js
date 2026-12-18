@@ -185,6 +185,7 @@ let descontosCupons = {
 function abrirProduto(item, categoria = "Lanches") {
   if (item?.somenteAtendente) return;
   if (typeof permitirPedidoLojaUI === "function" && !permitirPedidoLojaUI()) return;
+  if (typeof permitirItemCardapioSiteUI === "function" && !permitirItemCardapioSiteUI(item)) return;
   focoAntesProduto = document.activeElement;
   produtoAtual = item;
   categoriaProdutoAtual = categoria;
@@ -303,17 +304,19 @@ function montarAdicionais(categoria = "Lanches") {
   }
 
   listaAdicionais.forEach((adicional, index) => {
+    const preco = Number(precoAdicionalProdutoLojaUI(produtoAtual, adicional)) || 0;
     adicionaisSelecionados[index] = {
+      id: adicional.id,
       qtd: 0,
       nome: adicional.nome,
-      preco: Number(adicional.preco) || 0,
+      preco,
     };
 
     lista.innerHTML += `
             <div class="item-adicional adicional-combo-auto">
                 <div class="info-adicional-combo-auto">
                     <strong>${adicional.nome}</strong>
-                    <span>R$ ${Number(adicional.preco || 0).toFixed(2)}</span>
+                    <span>${moedaOperacao(preco)}</span>
                 </div>
 
                 <div class="controle-adicional controle-adicional-combo-auto">
@@ -349,6 +352,8 @@ function adicionarOuSomar(nome, qtd, preco, categoria = "Lanches") {
 }
 function adicionarProdutoFinal() {
   if (typeof permitirPedidoLojaUI === "function" && !permitirPedidoLojaUI()) return;
+  if (typeof permitirItemCardapioSiteUI === "function" && !permitirItemCardapioSiteUI(produtoAtual))
+    return;
   let tipoSelecionado = document.querySelector('input[name="tipo-produto"]:checked');
   let nomeFinal = produtoAtual.nome;
   let precoBase = produtoAtual.preco;
@@ -370,6 +375,7 @@ function adicionarProdutoFinal() {
   Object.values(adicionaisSelecionados).forEach((a) => {
     if (a.qtd > 0) {
       adicionais.push({
+        ...(a.id ? { id: a.id } : {}),
         nome: a.nome,
         qtd: a.qtd,
         preco: a.preco,
@@ -676,12 +682,55 @@ function irParaFinalizar() {
 
 function calcularTaxaEntregaSiteUI(km, agora = new Date()) {
   const ajuste =
-    typeof precosNoiteLojaUI === "function" && typeof configLojaPublicaUI !== "undefined"
-      ? precosNoiteLojaUI(configLojaPublicaUI, Number(agora)).entrega
+    typeof politicaEntregaLojaUI === "function" && typeof configLojaPublicaUI !== "undefined"
+      ? politicaEntregaLojaUI(configLojaPublicaUI, Number(agora))
       : undefined;
   return taxaEntregaRegraUI(km, agora, ajuste);
 }
 
+function mostrarAlternativasEntregaUI(erro) {
+  if (!["LIMITE_ENTREGA", "ENTREGA_INDISPONIVEL"].includes(erro?.codigo)) return false;
+  const retirada = document.querySelector('input[name="tipo"][value="Retirada"]:not(:disabled)');
+  const conteudo = document.createElement("div");
+  conteudo.className = "entrega-limite-ui";
+  const titulo = Number.isFinite(erro.limiteKm)
+    ? `Entrega até ${erro.limiteKm} km`
+    : "Entrega indisponível";
+  const distancia = Math.round(erro.distanciaKm * 1000) / 1000;
+  const detalhe = Number.isFinite(distancia)
+    ? distancia > erro.limiteKm
+      ? `Seu endereço fica a ${distancia.toLocaleString("pt-BR")} km. `
+      : "Seu endereço fica fora desse raio. "
+    : "";
+  const enderecoWhats =
+    "https://wa.me/5565992386045?text=" +
+    encodeURIComponent(
+      "Olá! Estou montando um pedido no site e gostaria de combinar uma retirada.",
+    );
+  conteudo.innerHTML = `<p></p><div class="entrega-limite-acoes-ui">
+    ${retirada ? '<button type="button">Trocar para retirada</button>' : ""}
+    <a href="${enderecoWhats}" target="_blank" rel="noopener noreferrer">Falar com a loja</a>
+  </div>`;
+  conteudo.querySelector("p").textContent =
+    detalhe +
+    (retirada
+      ? "Você pode manter os itens do carrinho e retirar na loja."
+      : "Fale com a loja para conferir as opções para o seu pedido.");
+  document.body.append(conteudo);
+  const janela = abrirJanelaElementoUI(conteudo, titulo);
+  janela.addEventListener("close", () => conteudo.remove(), { once: true });
+  const trocar = conteudo.querySelector("button");
+  if (trocar)
+    trocar.onclick = () => {
+      if (retirada.disabled) return;
+      retirada.checked = true;
+      retirada.dispatchEvent(new Event("change", { bubbles: true }));
+      janela.close();
+      if (typeof fecharCheckoutUI === "function") fecharCheckoutUI();
+      finalizarPedido();
+    };
+  return true;
+}
 let localizandoEntregaSiteUI = false;
 function finalizarPedido() {
   if (typeof permitirPedidoLojaUI === "function" && !permitirPedidoLojaUI()) return;
@@ -799,6 +848,7 @@ function finalizarPedido() {
           cotacao = await checkoutProtegidoUI.cotarFrete(localizacaoLink);
       } catch (erro) {
         concluirLocalizacao();
+        if (mostrarAlternativasEntregaUI(erro)) return;
         alert(
           erro.status
             ? erro.message
@@ -815,6 +865,7 @@ function finalizarPedido() {
       try {
         taxa = cotacao?.taxaEntrega ?? calcularTaxaEntregaSiteUI(kmDistancia);
       } catch (erro) {
+        if (mostrarAlternativasEntregaUI(erro)) return;
         alert(erro.message, "entregaDistante");
         return;
       }
@@ -1399,7 +1450,7 @@ async function salvarPedidoFirebase(pedido) {
 
     const numero = await db.runTransaction(async (t) => {
       if (typeof conferirLojaNaTransacaoUI === "function")
-        await conferirLojaNaTransacaoUI(t, pedido.tipo);
+        await conferirLojaNaTransacaoUI(t, pedido.tipo, pedido.itens);
       const doc = await t.get(contadorRef);
 
       let novoNumero = 1;
@@ -1442,6 +1493,7 @@ async function salvarPedidoFirebase(pedido) {
       permitirPedidoLojaUI();
       return null;
     }
+    if (mostrarAlternativasEntregaUI(erro)) return null;
     console.error("Erro ao salvar:", erro);
     avisoOperacao(erro.message || "Não foi possível salvar o pedido.");
     return null;
@@ -1450,21 +1502,36 @@ async function salvarPedidoFirebase(pedido) {
 
 async function carregarProdutosFirebase() {
   const snap = await lerComPrazoUI(db.collection("produtos").where("ativo", "==", true).get());
+  // A consulta começa cedo. A montagem usa os formatadores dos scripts carregados depois.
+  if (document.readyState === "loading")
+    await new Promise((resolver) =>
+      document.addEventListener("DOMContentLoaded", resolver, { once: true }),
+    );
   catalogoBaseLojaUI = snap.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
   atualizarPrecosCardapioLojaUI();
 }
 
 let catalogoBaseLojaUI;
 let marcaPrecosCardapioLojaUI;
+function permitirItemCardapioSiteUI(produto) {
+  if (
+    typeof configLojaPublicaUI === "undefined" ||
+    produtoNoCardapioLojaUI(produto, cardapioNoiteLojaUI(configLojaPublicaUI))
+  )
+    return true;
+  avisoOperacao("Este item está fora do cardápio desta noite.");
+  return false;
+}
 function atualizarPrecosCardapioLojaUI() {
   if (!catalogoBaseLojaUI) return;
   const precos =
     typeof precosNoiteLojaUI === "function" && typeof configLojaPublicaUI !== "undefined"
       ? precosNoiteLojaUI(configLojaPublicaUI).produtos
       : undefined;
-  const marca = JSON.stringify(precos || null);
+  const cardapio =
+    typeof configLojaPublicaUI !== "undefined" ? cardapioNoiteLojaUI(configLojaPublicaUI) : null;
+  const marca = JSON.stringify([precos, cardapio]);
   if (marca === marcaPrecosCardapioLojaUI) return;
-  marcaPrecosCardapioLojaUI = marca;
 
   let lanches = [];
   let combos = [];
@@ -1474,7 +1541,7 @@ function atualizarPrecosCardapioLojaUI() {
   catalogoBaseLojaUI.forEach((produto) => {
     const p = precos ? precificarProdutoLojaUI(produto, precos) : produto;
 
-    if (p.somenteAtendente) return;
+    if (p.somenteAtendente || !produtoNoCardapioLojaUI(p, cardapio)) return;
     if (p.categoria === "lanches") {
       lanches.push(p);
     } else if (p.categoria === "combos") {
@@ -1496,10 +1563,12 @@ function atualizarPrecosCardapioLojaUI() {
   document.getElementById("container-bebidas").innerHTML = "";
   document.getElementById("container-batatas").innerHTML = "";
 
+  window.catalogoProdutosDeliveryUI?.clear();
   gerarItens(lanches, "container-lanches", "lanche.png");
   gerarItens(combos, "container-combos", "combo.png");
   gerarItens(bebidas, "container-bebidas", "refri-latas.jpg");
   gerarItens(batatas, "container-batatas", "batata-frita.media-cortada.png");
+  marcaPrecosCardapioLojaUI = marca;
 }
 
 const botaoFlutuante = document.getElementById("botao-flutuante");
@@ -1569,7 +1638,8 @@ if (paginaTemCardapioCliente) {
       )
         montarAdicionais(categoriaProdutoAtual);
     }),
-  ]).catch(() => {
+  ]).catch((erro) => {
+    console.error("Falha ao carregar o cardápio:", erro);
     paginaTemCardapioCliente.innerHTML =
       '<p>Não foi possível carregar o cardápio. Confira sua conexão.</p><button onclick="location.reload()">Tentar novamente</button>';
   });
@@ -2573,13 +2643,11 @@ function buscarProdutoAtual(nomePedido) {
     .replace(/\s*\(Frango\)/gi, "")
     .trim();
 
-  const todasListas = [
-    ...(window.catalogoProdutosDeliveryUI?.values() || []),
-    ...lanches,
-    ...listaCombos,
-    ...bebidas,
-    ...batatas,
-  ].filter((p) => !p.somenteAtendente);
+  const todasListas = (
+    catalogoBaseLojaUI
+      ? [...(window.catalogoProdutosDeliveryUI?.values() || [])]
+      : [...lanches, ...listaCombos, ...bebidas, ...batatas]
+  ).filter((p) => !p.somenteAtendente);
 
   return todasListas.find((p) => p.nome.toLowerCase().trim() === nomeBase.toLowerCase());
 }
@@ -2608,16 +2676,21 @@ function pedirNovamente(itensAntigos) {
 
     // Copia todas as escolhas sem compartilhar objetos com o histórico.
     const copia = JSON.parse(JSON.stringify(itemAntigo));
-    const adicionais = copia.adicionais || [];
-    const calcularExtras = (lista) =>
-      (lista || []).reduce(
-        (total, adicional) =>
-          total + Number(adicional.preco || 0) * Number(adicional.qtd ?? adicional.quantidade ?? 1),
-        0,
-      );
+    const extrasDoItem = copia.adicionais || [];
+    const calcularExtras = (lista) => {
+      let total = 0;
+      for (const extra of lista || []) {
+        const atual = adicionais.find((a) =>
+          extra.id ? a.id === extra.id : a.nome === extra.nome,
+        );
+        if (atual) extra.preco = Number(precoAdicionalProdutoLojaUI(produtoAtual, atual)) || 0;
+        total += Number(extra.preco || 0) * Number(extra.qtd ?? extra.quantidade ?? 1);
+      }
+      return total;
+    };
     const extras = copia.lanchesCombo?.length
       ? copia.lanchesCombo.reduce((total, lanche) => total + calcularExtras(lanche.adicionais), 0)
-      : calcularExtras(adicionais);
+      : calcularExtras(extrasDoItem);
     const quantidade = Number(itemAntigo.quantidade) || Number(itemAntigo.qtd) || 1;
     const preco = (Number(precoAtual) || 0) + extras;
     carrinho.push({
@@ -2629,7 +2702,7 @@ function pedirNovamente(itensAntigos) {
       preco,
       precoUnitario: preco,
       subtotal: preco * quantidade,
-      adicionais,
+      adicionais: extrasDoItem,
       obs: copia.obs || copia.observacao || "",
       observacao: copia.observacao || copia.obs || "",
       categoria: itemAntigo.categoria || produtoAtual.categoria || "Lanches",

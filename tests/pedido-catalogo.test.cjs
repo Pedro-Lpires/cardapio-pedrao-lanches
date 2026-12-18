@@ -29,7 +29,14 @@ const produtos = [
     somenteAtendente: true,
     preco: 6,
   },
-  { id: "batata", nome: "Batata Média", categoria: "batatas", ativo: true, preco: 20 },
+  {
+    id: "batata",
+    nome: "Batata Média",
+    categoria: "batatas",
+    ativo: true,
+    preco: 20,
+    precosAdicionais: { cheddar: 8 },
+  },
   ...JSON.parse(fs.readFileSync("scripts/combos-conferidos.json", "utf8")).map((c, i) => ({
     ...c,
     id: "combo" + i,
@@ -40,9 +47,57 @@ const produtos = [
 const extras = [
   { id: "bacon", nome: "Bacon", ativo: true, preco: 6 },
   { id: "cebola", nome: "Cebola", ativo: true, preco: 3 },
+  { id: "cheddar", nome: "Cheddar", ativo: true, preco: 4 },
 ];
 const ler = (item, opcoes) =>
   reconstruirItensPedido(Array.isArray(item) ? item : [item], produtos, extras, opcoes);
+assert.throws(
+  () => ler({ produtoId: "lanche", quantidade: 1 }, { cardapio: ["combo0"] }),
+  /fora do cardápio/,
+);
+assert.equal(
+  ler({ produtoId: "combo0", quantidade: 1 }, { cardapio: ["combo0"] })[0].produtoId,
+  "combo0",
+);
+assert.equal(
+  ler(
+    { produtoId: "lanche", quantidade: 1 },
+    { cardapio: ["combo0"], itensExistentes: [{ produtoId: "lanche", quantidade: 1 }] },
+  )[0].quantidade,
+  1,
+);
+assert.throws(
+  () =>
+    ler(
+      { produtoId: "lanche", quantidade: 2 },
+      { cardapio: ["combo0"], itensExistentes: [{ produtoId: "lanche", quantidade: 1 }] },
+    ),
+  /fora do cardápio/,
+);
+const comCheddar = { quantidade: 1, adicionais: [{ id: "cheddar", qtd: 1, preco: 0.01 }] };
+const [batataComCheddar, lancheComCheddar] = ler([
+  { produtoId: "batata", ...comCheddar },
+  { produtoId: "lanche", ...comCheddar },
+]);
+assert.equal(batataComCheddar.adicionais[0].preco, 8);
+assert.equal(batataComCheddar.subtotal, 28);
+assert.equal(lancheComCheddar.adicionais[0].preco, 4);
+assert.equal(lancheComCheddar.subtotal, 29);
+const comboComPrecoPersonalizado = [
+  { ...produtos.find((p) => p.id === "combo0"), precosAdicionais: { cheddar: 0 } },
+];
+const [comboComCheddar] = reconstruirItensPedido(
+  [
+    {
+      produtoId: "combo0",
+      quantidade: 1,
+      lanchesCombo: [{ numero: 1, adicionais: comCheddar.adicionais }],
+    },
+  ],
+  comboComPrecoPersonalizado,
+  extras,
+);
+assert.equal(comboComCheddar.lanchesCombo[0].adicionais[0].preco, 0);
 let item = ler({
   produtoId: "lanche",
   nome: "X-Tudo",

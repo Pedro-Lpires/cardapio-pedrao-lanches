@@ -5,9 +5,13 @@ const { mockDb } = require("./operacao.test.cjs");
 const { exigePagamentoAntecipadoLojaUI } = require("../js/loja-regras.js");
 const campos = new Map();
 const tela = {
+  isConnected: true,
   querySelector(seletor) {
-    if (!campos.has(seletor)) campos.set(seletor, {});
+    if (!campos.has(seletor)) campos.set(seletor, { replaceChildren() {} });
     return campos.get(seletor);
+  },
+  querySelectorAll() {
+    return [...campos.values()];
   },
 };
 const area = { style: {}, innerHTML: "", scrollIntoView() {}, querySelector: () => tela };
@@ -34,6 +38,7 @@ for (const nome of [
   "abrirFechamentoComanda",
   "abrirPagamentoTudoJunto",
   "abrirBeneficiosPagamentoSeparado",
+  "procurarContaDaParteUI",
   "finalizarBeneficiosPagamentoSeparado",
 ]) {
   const inicio = fonte.search(new RegExp(`(?:async )?function ${nome}\\(`));
@@ -159,13 +164,84 @@ for (const modo of ["normal", "opcional", "online_dinheiro", "somente_online"])
   assert.match(resumo, /Saldo antes dos benefícios:[\s\S]*40\.00/);
   assert.match(resumo, /Valor a pagar após bônus:[\s\S]*30\.00/);
   await ctx.abrirPagamentoTudoJunto("c1");
-  assert.match(area.innerHTML, /Sem conta[\s\S]*Usar outro cliente[\s\S]*Selecionar cupom/);
+  assert.match(
+    area.innerHTML,
+    /Valor selecionado[\s\S]*Selecionar cupom[\s\S]*Trocar conta[\s\S]*Rafa Teste[\s\S]*data-avancar>Continuar</,
+  );
   assert.doesNotMatch(area.innerHTML, /COCA200/);
-  assert.match(area.innerHTML, /A pagar sem cupom:[\s\S]*30\.00/);
+  assert.match(area.innerHTML, /A pagar sem cupom[\s\S]*30,00/);
   let final;
   ctx.abrirFormaPagamentoSeparado = (id, valor) => (final = valor);
   await ctx.finalizarBeneficiosPagamentoSeparado("c1", 40, "cliente", "Rafa Teste");
   assert.equal(final, 30, "o valor exibido continua o mesmo até a forma de pagamento");
+
+  const no = () => ({
+    children: [],
+    append(...filhos) {
+      this.children.push(...filhos);
+    },
+    replaceChildren() {
+      this.children = [];
+    },
+    setAttribute() {},
+  });
+  const entrada = { value: "", focus() {} };
+  const buscar = {},
+    semConta = {},
+    status = {},
+    resultados = no();
+  const form = {
+    querySelector: (s) =>
+      ({ input: entrada, 'button[type="submit"]': buscar, "[data-sem-conta]": semConta })[s],
+  };
+  const janela = {
+    open: false,
+    close() {
+      this.open = false;
+    },
+  };
+  const box = {
+    classList: { add() {} },
+    closest: () => janela,
+    querySelector: (s) =>
+      ({ form, "[data-resultado]": resultados, "[data-busca-status]": status })[s],
+  };
+  ctx.janelaProducaoOperacao = () => {
+    janela.open = true;
+    return box;
+  };
+  ctx.document.createElement = no;
+  ctx.lerComPrazoUI = (promessa) => promessa;
+  ctx.db = mockDb({
+    "comandas/c1": { status: "Aberta", clienteId: "65999999999", valorTotal: 50 },
+    "clientes/65999999999": { nome: "Pedro", telefone: "65999999999", codigoAtivacao: "1234" },
+    "clientes/legado": { nome: "Maria", telefone: "65999999999", codigoAtivacao: "1234" },
+    "clientes/65888888888": { nome: "Ana", telefone: "65888888888", codigoAtivacao: "1234" },
+  });
+  await ctx.abrirBeneficiosPagamentoSeparado("c1", 25, "65999999999");
+  campos.get("[data-outra-conta]").onclick();
+  entrada.value = "1234";
+  await form.onsubmit({ preventDefault() {} });
+  assert.deepEqual(
+    resultados.children.map((cartao) => cartao.children[0].textContent),
+    ["Pedro", "Maria", "Ana"],
+  );
+  entrada.value = "(65) 99999-9999";
+  await form.onsubmit({ preventDefault() {} });
+  assert.deepEqual(
+    resultados.children.map((cartao) => cartao.children[0].textContent),
+    ["Pedro", "Maria"],
+  );
+  resultados.children[1].children.at(-1).onclick();
+  assert.equal(campos.get("[data-nome-cliente]").textContent, "Maria");
+  campos.get("[data-outra-conta]").onclick();
+  semConta.onclick();
+  assert.equal(campos.get("[data-nome-cliente]").textContent, "Sem conta");
+  await campos.get("[data-avancar]").onclick();
+  assert.equal(vm.runInContext("contextoPagamentoSeparadoAtual.clienteId", ctx), null);
+  assert.equal(ctx.db.docs.get("comandas/c1").clienteId, "65999999999");
+  await ctx.abrirBeneficiosPagamentoSeparado("c1", 25, ctx.db.docs.get("comandas/c1").clienteId);
+  assert.match(area.innerHTML, /data-nome-cliente[^>]*>Pedro</);
   console.log(
     "PASS: R$55 − R$15 quitados − R$10 bônus = R$30 em todas as etapas; cupom incompleto, mínimo e item específico validados; liberação manual só nos dois modos antecipados.",
   );

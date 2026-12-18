@@ -2052,17 +2052,20 @@ async function confirmarProducaoOperacao(colecao, id, automatico = false, reenvi
       ? iniciarCarregamentoUI("Conferindo e enviando para a cozinha…")
       : () => {};
   try {
-    const configProducao = await db.collection("config").doc("producaoTela").get();
+    const origem = db.collection(colecao).doc(id);
+    const fila = db.collection("filaCozinha").doc(`${colecao}_${id}_ativo`);
+    const proximoLote = db.collection("filaCozinha").doc();
+    const [configProducao, dadosOrigemDoc, anteriores] = await Promise.all([
+      db.collection("config").doc("producaoTela").get(),
+      origem.get(),
+      db.collection("filaCozinha").where("origemId", "==", id).get(),
+    ]);
     const corteEnvio = Math.max(
       janelaOperacionalOperacao().inicio,
       Number(configProducao.data()?.limpaAntes || 0) + 1,
     );
-    const origem = db.collection(colecao).doc(id);
-    const fila = db.collection("filaCozinha").doc(`${colecao}_${id}_ativo`);
-    const proximoLote = db.collection("filaCozinha").doc();
-    const dadosOrigem = (await origem.get()).data();
+    const dadosOrigem = dadosOrigemDoc.data();
     const itensCompletos = await completarItensOperacao(dadosOrigem?.itens || []);
-    const anteriores = await db.collection("filaCozinha").where("origemId", "==", id).get();
     if (
       !automatico &&
       !reenviarTudo &&
@@ -2089,17 +2092,22 @@ async function confirmarProducaoOperacao(colecao, id, automatico = false, reenvi
           : () => {};
     }
     await db.runTransaction(async (t) => {
-      const doc = await t.get(origem);
-      const filaDoc = await t.get(fila);
+      const refs = new Map([[fila.id, fila]]);
+      for (const anterior of anteriores.docs)
+        if (!refs.has(anterior.id))
+          refs.set(anterior.id, db.collection("filaCozinha").doc(anterior.id));
+      const [doc, ...docsFila] = await Promise.all([
+        t.get(origem),
+        ...[...refs.values()].map((ref) => t.get(ref)),
+      ]);
+      const filaDoc = docsFila[0];
       const filas = [];
-      for (const anterior of anteriores.docs) {
-        const ref = db.collection("filaCozinha").doc(anterior.id);
-        const atual = await t.get(ref);
-        if (atual.exists && atual.data().origemColecao === colecao)
-          filas.push({ ref, id: anterior.id, ...atual.data() });
+      for (const atual of docsFila) {
+        if (!atual.exists) continue;
+        const dados = atual.data();
+        if (atual.id === fila.id || dados.origemColecao === colecao)
+          filas.push({ ref: refs.get(atual.id), id: atual.id, ...dados });
       }
-      if (filaDoc.exists && !filas.some((f) => f.id === fila.id))
-        filas.push({ ref: fila, id: fila.id, ...filaDoc.data() });
       if (!doc.exists || doc.data().cancelado || /cancelad/i.test(doc.data().status || ""))
         throw Error("Pedido indisponível.");
       const r = doc.data();

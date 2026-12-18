@@ -129,9 +129,16 @@ async function iniciarAutoatendimento() {
     }
   }
 
-  const snapMesa = await lerComPrazoUI(
-    db.collection("mesas").where("numero", "==", numeroMesa).limit(1).get(),
-  );
+  const [snapMesa, loja] = await Promise.all([
+    lerComPrazoUI(db.collection("mesas").where("numero", "==", numeroMesa).limit(1).get()),
+    typeof turnosCardapioLojaUI === "function"
+      ? lerComPrazoUI(db.collection("config").doc("loja").get()).catch(() => null)
+      : null,
+  ]);
+  if (loja?.exists) {
+    globalThis.turnosCardapioMesaUI = turnosCardapioLojaUI(loja.data());
+    globalThis.precosProdutosMesaUI = precosNoiteLojaUI(loja.data()).produtos;
+  }
   let docMesa = snapMesa.docs[0];
   // As mesmas vinte mesas da grade do atendente, cadastradas no primeiro uso.
   if (!docMesa && numeroMesa <= 20) {
@@ -735,57 +742,8 @@ async function carregarCardapioAutoatendimento(adicionaisProntos, produtosPronto
     // Os pedidos saem juntos, mas os cards só abrem com os acréscimos disponíveis.
     await adicionaisProntos;
 
-    produtosAutoatendimento = [];
-
-    snap.forEach((doc) => {
-      const produto = {
-        id: doc.id,
-
-        ...doc.data(),
-      };
-
-      // =========================
-      // NÃO MOSTRAR ESGOTADO
-      // =========================
-
-      if (produto.esgotado === true || produto.somenteAtendente) {
-        return;
-      }
-
-      produtosAutoatendimento.push(
-        typeof precificarProdutoLojaUI === "function"
-          ? precificarProdutoLojaUI(produto, globalThis.precosProdutosMesaUI)
-          : produto,
-      );
-    });
-
-    // =========================
-    // ORDENAR
-    // =========================
-
-    produtosAutoatendimento.sort((a, b) => {
-      return Number(a.ordem || 999) - Number(b.ordem || 999);
-    });
-
-    // =========================
-    // SEPARAR CATEGORIAS
-    // =========================
-
-    const lanches = produtosAutoatendimento.filter((produto) => produto.categoria === "lanches");
-
-    const combos = produtosAutoatendimento.filter((produto) => produto.categoria === "combos");
-
-    const batatas = produtosAutoatendimento.filter((produto) => produto.categoria === "batatas");
-
-    const bebidas = produtosAutoatendimento.filter((produto) => produto.categoria === "bebidas");
-
-    renderizarCategoriaAutoatendimento("lista-auto-lanches", lanches);
-
-    renderizarCategoriaAutoatendimento("lista-auto-combos", combos);
-
-    renderizarCategoriaAutoatendimento("lista-auto-batatas", batatas);
-
-    renderizarCategoriaAutoatendimento("lista-auto-bebidas", bebidas);
+    catalogoBaseMesaUI = snap.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
+    atualizarCatalogoProgramadoMesaUI();
   } catch (erro) {
     console.error("Erro ao carregar cardápio:", erro);
 
@@ -804,6 +762,40 @@ async function carregarCardapioAutoatendimento(adicionaisProntos, produtosPronto
   }
 }
 
+let catalogoBaseMesaUI = [];
+let timerCardapioMesaUI;
+function ajustarCatalogoProgramadoMesaUI(produto, turno) {
+  const precos = turno ? turno.precos : globalThis.precosProdutosMesaUI;
+  return typeof precificarProdutoLojaUI === "function"
+    ? precificarProdutoLojaUI(produto, precos)
+    : produto;
+}
+function turnoCatalogoMesaUI(em = Date.now()) {
+  return globalThis.turnosCardapioMesaUI?.find((turno) => em >= turno.inicio && em < turno.fim);
+}
+function atualizarCatalogoProgramadoMesaUI() {
+  clearTimeout(timerCardapioMesaUI);
+  const em = Date.now();
+  const turno = turnoCatalogoMesaUI(em);
+  const turnos = globalThis.turnosCardapioMesaUI || [];
+  produtosAutoatendimento = catalogoBaseMesaUI
+    .filter(
+      (p) =>
+        !p.esgotado &&
+        !p.somenteAtendente &&
+        (!turno?.cardapio || produtoNoCardapioLojaUI(p, turno.cardapio)),
+    )
+    .map((p) => ajustarCatalogoProgramadoMesaUI(p, turno || (turnos.length ? {} : null)))
+    .sort((a, b) => Number(a.ordem || 999) - Number(b.ordem || 999));
+  for (const categoria of ["lanches", "combos", "batatas", "bebidas"])
+    renderizarCategoriaAutoatendimento(
+      "lista-auto-" + categoria,
+      produtosAutoatendimento.filter((p) => p.categoria === categoria),
+    );
+  const fronteira = Math.min(...turnos.flatMap((t) => [t.inicio, t.fim]).filter((t) => t > em));
+  if (Number.isFinite(fronteira))
+    timerCardapioMesaUI = setTimeout(atualizarCatalogoProgramadoMesaUI, fronteira - em + 50);
+}
 function renderizarCategoriaAutoatendimento(containerId, produtos) {
   const container = document.getElementById(containerId);
 
@@ -1301,30 +1293,15 @@ function montarAdicionaisProdutoAuto(produto) {
     return;
   }
 
-  let listaAdicionais = [...adicionaisAutoatendimento];
-
-  // =========================
-  // BATATA
-  // SOMENTE CHEDDAR
-  // =========================
-
-  if (produto.categoria === "batatas") {
-    listaAdicionais = listaAdicionais.filter((adicional) =>
-      String(adicional.nome || "")
-        .toLowerCase()
-        .includes("cheddar"),
-    );
-  }
-
-  // =========================
-  // ADICIONAIS SELECIONADOS
-  // PELO ADM
-  // =========================
-  else if (produto.modoAdicional === "selecionar") {
-    listaAdicionais = listaAdicionais.filter((adicional) =>
-      (produto.adicionaisPermitidos || []).includes(adicional.id),
-    );
-  }
+  const listaAdicionais = adicionaisAutoatendimento.filter(
+    (adicional) =>
+      adicionalPermitidoProdutoLojaUI(produto, adicional) &&
+      (produto.modoAdicional === "selecionar" ||
+        produto.categoria !== "batatas" ||
+        String(adicional.nome || "")
+          .toLowerCase()
+          .includes("cheddar")),
+  );
 
   if (listaAdicionais.length === 0) {
     box.style.display = "none";
@@ -1335,12 +1312,13 @@ function montarAdicionaisProdutoAuto(produto) {
   box.style.display = "block";
 
   listaAdicionais.forEach((adicional, index) => {
+    const preco = Number(precoAdicionalProdutoLojaUI(produto, adicional)) || 0;
     adicionaisAutoSelecionados[index] = {
       id: adicional.id,
 
       nome: adicional.nome,
 
-      preco: Number(adicional.preco || 0),
+      preco,
 
       qtd: 0,
     };
@@ -1463,7 +1441,9 @@ function abrirConfiguracaoTodosComboAuto() {
 
     `;
 
-  adicionaisAutoatendimento.forEach((adicional) => {
+  for (const adicional of adicionaisAutoatendimento) {
+    if (!adicionalPermitidoProdutoLojaUI(comboAutoAtual, adicional)) continue;
+    const preco = Number(precoAdicionalProdutoLojaUI(comboAutoAtual, adicional)) || 0;
     const salvo = configuracaoTodosComboAuto?.adicionais?.find((item) => item.id === adicional.id);
 
     const qtd = Number(salvo?.qtd || 0);
@@ -1477,12 +1457,12 @@ function abrirConfiguracaoTodosComboAuto() {
                         "
                         data-id="${adicional.id}"
                         data-nome="${adicional.nome}"
-                        data-preco="${Number(adicional.preco || 0)}"
+                        data-preco="${preco}"
                     >
 
                         <div class="info-adicional-combo-auto">
  <strong>${adicional.nome}</strong>
- <span>R$ ${Number(adicional.preco || 0).toFixed(2)}</span>
+ <span>${moedaOperacao(preco)}</span>
  </div>
 
                         <div class="controle-adicional-combo-auto">
@@ -1524,7 +1504,7 @@ function abrirConfiguracaoTodosComboAuto() {
                     </div>
 
                 `;
-  });
+  }
 
   area.innerHTML = html;
 }
@@ -1702,7 +1682,9 @@ function abrirConfiguracaoLancheComboAuto(numeroLanche) {
     `;
 
   html += `<label class="combo-observacao-ui">Obs. deste lanche<textarea id="obs-lanche-combo-auto-${numeroLanche}" placeholder="Ex.: sem tomate" oninput="sincronizarConfiguracaoLancheComboAuto(${numeroLanche})">${escaparOperacao(configuracaoAtual.observacao || "")}</textarea></label><h4 class="combo-acrescimos-titulo-ui">Acréscimos deste lanche</h4>`;
-  adicionaisAutoatendimento.forEach((adicional) => {
+  for (const adicional of adicionaisAutoatendimento) {
+    if (!adicionalPermitidoProdutoLojaUI(comboAutoAtual, adicional)) continue;
+    const preco = Number(precoAdicionalProdutoLojaUI(comboAutoAtual, adicional)) || 0;
     const salvo = configuracaoAtual.adicionais.find((item) => item.id === adicional.id);
 
     const qtd = Number(salvo?.qtd || 0);
@@ -1716,12 +1698,12 @@ function abrirConfiguracaoLancheComboAuto(numeroLanche) {
                     "
                     data-id="${adicional.id}"
                     data-nome="${adicional.nome}"
-                    data-preco="${Number(adicional.preco || 0)}"
+                    data-preco="${preco}"
                 >
 
                     <div class="info-adicional-combo-auto">
  <strong>${adicional.nome}</strong>
- <span>R$ ${Number(adicional.preco || 0).toFixed(2)}</span>
+ <span>${moedaOperacao(preco)}</span>
  </div>
 
                     <div class="controle-adicional-combo-auto">
@@ -1765,7 +1747,7 @@ function abrirConfiguracaoLancheComboAuto(numeroLanche) {
                 </div>
 
             `;
-  });
+  }
 
   area.innerHTML = html;
 }
@@ -2619,7 +2601,15 @@ async function confirmarEnvioPedidoAuto() {
       // LER SESSÃO
       // =========================
 
-      const sessaoDoc = await transaction.get(sessaoRef);
+      const [sessaoDoc, regraLoja] = await Promise.all([
+        transaction.get(sessaoRef),
+        typeof cardapioNoiteLojaUI === "function"
+          ? transaction.get(db.collection("config").doc("loja"))
+          : null,
+      ]);
+      const cardapio = regraLoja?.exists ? cardapioNoiteLojaUI(regraLoja.data()) : null;
+      if (cardapio && itens.some((i) => !produtoNoCardapioLojaUI(i, cardapio)))
+        throw Error("O cardápio desta noite mudou. Confira os itens do carrinho.");
 
       if (!sessaoDoc.exists) {
         throw new Error("SESSAO_NAO_EXISTE");

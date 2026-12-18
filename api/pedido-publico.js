@@ -112,6 +112,10 @@ function criarHandlerPedidoPublico({
           erro instanceof ErroRecuperacao
             ? erro.message
             : "Não foi possível conferir o pedido. Tente novamente ou fale com a loja.",
+        ...(erro instanceof ErroRecuperacao &&
+        ["LIMITE_ENTREGA", "ENTREGA_INDISPONIVEL"].includes(erro.codigo)
+          ? { codigo: erro.codigo, limiteKm: erro.limiteKm, distanciaKm: erro.distanciaKm }
+          : {}),
       });
     }
   };

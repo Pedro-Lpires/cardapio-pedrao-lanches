@@ -123,3 +123,64 @@
   border: 1px solid #555;
   border-radius: 10px;
 }
+
+.loja-visoes,
+.loja-config-data,
+.loja-meses,
+.loja-entrega-config {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.loja-entrega-config {
+  grid-template-columns: 1fr;
+}
+.controle-loja-ui .loja-visoes button[aria-pressed="false"] {
+  background: #272727;
+  border: 1px solid #555;
+}
+.loja-calendario {
+  display: grid;
+  gap: 12px;
+}
+.loja-calendario-nav {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.loja-calendario-dias {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  text-align: center;
+}
+.controle-loja-ui .loja-calendario-dias button {
+  min-height: 38px;
+  padding: 4px 0;
+  background: #303030;
+}
+.controle-loja-ui .loja-calendario-dias .loja-dia-programado {
+  color: #d6ffe5;
+  background: #1b452d;
+  border: 1px solid #65a984;
+}
+.controle-loja-ui .loja-cardapio-lista section {
+  padding: 8px 0;
+  border-top: 1px solid #4a4a4a;
+}
+.controle-loja-ui .loja-cardapio-lista h4 {
+  margin: 4px 0;
+}
+.controle-loja-ui .loja-cardapio-lista label {
+  min-height: 34px;
+  margin: 3px 0;
+}
+.controle-loja-ui .loja-faixa-entrega {
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 6.5rem);
+  align-items: center;
+}
+.controle-loja-ui [data-adicionar] {
+  margin-top: 12px;
+}

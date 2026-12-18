@@ -3,9 +3,7 @@
   "installCommand": "npm ci --omit=optional",
   "buildCommand": "node api/_lib/preparar-preview.cjs",
   "outputDirectory": "public",
-  "functions": {
-    "api/mesa-publica.js": { "regions": ["gru1"] }
-  },
+  "regions": ["gru1"],
   "headers": [
     {
       "source": "/(.*)",

@@ -241,6 +241,7 @@ async function iniciarMesaProtegidaUI(numero) {
   const dados = await mesaProtegidaUI.abrir(numero);
   if (!dados) return false;
   globalThis.precosProdutosMesaUI = dados.precosProdutos;
+  globalThis.turnosCardapioMesaUI = dados.turnosCardapio || [];
   mesaAutoatendimentoAtual = dados.mesa;
   mesaAutoatendimentoId = dados.mesa.id;
   let anterior = dados;

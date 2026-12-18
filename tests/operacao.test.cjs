@@ -50,12 +50,14 @@ function mockDb(initial) {
     data: () => clone(docs.get(path) || {}),
     id: path.split("/").at(-1),
   });
-  const colecao = (c, filtros = []) => ({
+  const colecao = (c, filtros = [], maximo = Infinity) => ({
     doc: (id) => ref(c + "/" + (id || "fila-" + ++seq)),
-    where: (campo, op, valor) => colecao(c, [...filtros, [campo, valor]]),
+    where: (campo, op, valor) => colecao(c, [...filtros, [campo, valor]], maximo),
+    limit: (quantidade) => colecao(c, filtros, quantidade),
     get: async () => ({
       docs: [...docs.keys()]
         .filter((p) => p.startsWith(c + "/") && filtros.every(([k, v]) => docs.get(p)[k] === v))
+        .slice(0, maximo)
         .map(snap),
     }),
   });
@@ -410,8 +412,8 @@ async function localTests() {
   });
   await context.abrirIdentificacaoPagamentoSeparado("identificacao", 15);
   assert(area.innerHTML.includes("Pedro"));
-  assert(area.innerHTML.includes("Sem conta"));
-  assert(area.innerHTML.includes("Usar outro cliente"));
+  assert(!area.innerHTML.includes("data-sem-conta"));
+  assert(area.innerHTML.includes("Trocar conta"));
   assert(area.innerHTML.includes("Selecionar cupom"));
   context.db = mockDb({
     "comandas/sessao": { status: "Aberta", valorTotal: 30, sessaoAutoatendimentoId: "sessao" },

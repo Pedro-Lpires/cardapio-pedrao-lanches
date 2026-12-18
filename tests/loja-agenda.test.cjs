@@ -8,6 +8,10 @@ const {
   noiteLojaUI,
   precosNoiteLojaUI,
   precificarProdutoLojaUI,
+  cardapioNoiteLojaUI,
+  turnosCardapioLojaUI,
+  politicaEntregaLojaUI,
+  tipoPedidoDisponivelLojaUI,
 } = require("../js/loja-regras.js");
 const turnoEspecial = {
   canais: { site: null },
@@ -50,6 +54,59 @@ assert.equal(taxaEntregaRegraUI(2, noiteNatal, pNatal.entrega), 11);
 assert.equal(taxaEntregaRegraUI(3, noiteNatal, pNatal.entrega), 10);
 assert.equal(taxaEntregaRegraUI(2, madrugadaNatal, pNatal.entrega), 12);
 assert.throws(() => taxaEntregaRegraUI(4.01, madrugadaNatal, pNatal.entrega), /horário/);
+const entregaNatal = turnoEspecial.excecoes["2026-12-25"];
+entregaNatal.cardapio = ["especial", "combo"];
+entregaNatal.entrega = {
+  ativa: true,
+  limiteKm: 4,
+  modo: "faixas",
+  faixas: { 2: 1000, 3: 1500, 4: 2000 },
+};
+turnoEspecial.entregaPadrao = { dia: { faixas: { 2: 800 }, porKm: 200 }, fimSemana: 100 };
+assert.deepEqual(cardapioNoiteLojaUI(turnoEspecial, madrugadaNatal), ["especial", "combo"]);
+assert.equal(cardapioNoiteLojaUI(turnoEspecial, fimNatal), null);
+assert(
+  turnosCardapioLojaUI(turnoEspecial, noiteNatal - 8 * 3600000).some((t) =>
+    t.cardapio?.includes("combo"),
+  ),
+);
+for (const [km, esperado] of [
+  [1, 10],
+  [2.01, 15],
+  [3.01, 20],
+]) {
+  assert.equal(
+    taxaEntregaRegraUI(km, noiteNatal, politicaEntregaLojaUI(turnoEspecial, noiteNatal)),
+    esperado,
+  );
+  assert.equal(
+    taxaEntregaRegraUI(km, madrugadaNatal, politicaEntregaLojaUI(turnoEspecial, madrugadaNatal)),
+    esperado,
+  );
+}
+assert.throws(
+  () =>
+    taxaEntregaRegraUI(4.01, madrugadaNatal, politicaEntregaLojaUI(turnoEspecial, madrugadaNatal)),
+  /até 4 km/,
+);
+entregaNatal.entrega = { ativa: false };
+assert.equal(tipoPedidoDisponivelLojaUI(turnoEspecial, "Entrega", madrugadaNatal), false);
+assert.equal(tipoPedidoDisponivelLojaUI(turnoEspecial, "Retirada", madrugadaNatal), true);
+assert.equal(tipoPedidoDisponivelLojaUI(turnoEspecial, "Entrega", fimNatal), true);
+entregaNatal.entrega = { ativa: true, modo: "acrescimo", centavos: 300 };
+turnoEspecial.tiposPedido = { entrega: false };
+assert.equal(tipoPedidoDisponivelLojaUI(turnoEspecial, "Entrega", madrugadaNatal), true);
+assert.equal(tipoPedidoDisponivelLojaUI(turnoEspecial, "Entrega", fimNatal), false);
+assert.equal(
+  taxaEntregaRegraUI(1, noiteNatal, politicaEntregaLojaUI(turnoEspecial, noiteNatal)),
+  12,
+);
+assert.equal(
+  taxaEntregaRegraUI(1, madrugadaNatal, politicaEntregaLojaUI(turnoEspecial, madrugadaNatal)),
+  13,
+);
+const diaNormal = Date.parse("2026-12-28T18:00:00-04:00");
+assert.equal(taxaEntregaRegraUI(1, diaNormal, politicaEntregaLojaUI(turnoEspecial, diaNormal)), 8);
 class Elemento {
   constructor() {
     this.children = [];

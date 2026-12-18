@@ -1838,6 +1838,7 @@ async function salvarProdutoAdmin() {
 
   try {
     normalizarProdutoCatalogoUI(produto);
+    produto.precosAdicionais = lerPrecosAdicionaisProdutoCatalogoUI("produto-");
     salvarDescricaoCarneCatalogoUI(produto, "produto-");
   } catch (erro) {
     return avisoOperacao(erro.message);
@@ -1978,28 +1979,7 @@ async function salvarAdicionalAdmin() {
 }
 
 async function carregarAdicionaisProduto() {
-  const box = document.getElementById("lista-adicionais-produto");
-
-  const snap = await db.collection("adicionais").where("ativo", "==", true).get();
-
-  let html = "";
-
-  snap.forEach((doc) => {
-    const a = doc.data();
-
-    html += `
-            <label class="check-adicional-produto">
-                <input
-                    type="checkbox"
-                    class="check-adicional-item"
-                    value="${doc.id}"
-                >
-                ${a.nome}
-            </label>
-        `;
-  });
-
-  box.innerHTML = html;
+  await carregarSelecaoAdicionaisCatalogoUI("produto-");
 }
 async function alternarProdutoAtivo(id, novoStatus) {
   const ref = db.collection("produtos").doc(id);
@@ -2157,8 +2137,8 @@ async function editarProdutoAdmin(id) {
             </button>
         </div>
     `;
-  await carregarAdicionaisEdicaoProduto(p);
   organizarFormularioProdutoCatalogoUI("edit-produto-", doc.data());
+  await carregarSelecaoAdicionaisCatalogoUI("edit-produto-", p);
   box.closest("dialog").scrollTop = 0;
 }
 
@@ -2410,6 +2390,7 @@ async function salvarEdicaoProdutoAdmin(id) {
   if (!produto.nome) return avisoOperacao("Digite o nome do produto.");
   try {
     normalizarProdutoCatalogoUI(produto);
+    produto.precosAdicionais = lerPrecosAdicionaisProdutoCatalogoUI("edit-produto-");
     salvarDescricaoCarneCatalogoUI(produto, "edit-produto-");
     await atualizarProdutoNaPosicaoAdmin(id, produto, Boolean(ordemInformada));
   } catch (erro) {
@@ -2701,12 +2682,6 @@ function toggleListaAdicionaisAdmin() {
 function abrirAbaProdutoAdmin(tipo) {
   return abrirProdutoCatalogoUI(tipo);
 }
-document.querySelectorAll('input[name="modo-adicional"]').forEach((radio) => {
-  radio.addEventListener("change", () => {
-    const lista = document.getElementById("lista-adicionais-produto");
-    lista.style.display = radio.value === "selecionar" && radio.checked ? "block" : "none";
-  });
-});
 function atualizarCampoComboProduto() {
   const categoria = document.getElementById("produto-categoria").value;
   const box = document.getElementById("box-qtd-lanches-combo");
@@ -2716,42 +2691,6 @@ function atualizarCampoComboProduto() {
 
 document.getElementById("produto-categoria").addEventListener("change", atualizarCampoComboProduto);
 atualizarCampoComboProduto();
-async function carregarAdicionaisEdicaoProduto(produto) {
-  const box = document.getElementById("edit-lista-adicionais-produto");
-  if (!box) return;
-
-  const modo = produto.modoAdicional || "todos";
-
-  box.style.display = modo === "selecionar" ? "block" : "none";
-
-  const snap = await db.collection("adicionais").where("ativo", "==", true).get();
-
-  let html = "";
-
-  snap.forEach((doc) => {
-    const a = doc.data();
-
-    html += `
-            <label class="check-adicional-produto">
-                <input
-                    type="checkbox"
-                    class="edit-check-adicional-item"
-                    value="${doc.id}"
-                    ${produto.adicionaisPermitidos?.includes(doc.id) ? "checked" : ""}
-                >
-                ${a.nome}
-            </label>
-        `;
-  });
-
-  box.innerHTML = html;
-
-  document.querySelectorAll('input[name="edit-modo-adicional"]').forEach((radio) => {
-    radio.addEventListener("change", () => {
-      box.style.display = radio.value === "selecionar" && radio.checked ? "block" : "none";
-    });
-  });
-}
 let pedidoAbertoAtual = null;
 
 function togglePedidoAdmin(id) {
@@ -2948,10 +2887,11 @@ async function liberarAreaAvancadaAdmin() {
 
   document.getElementById("area-admin-avancada").style.display = "block";
 }
-function abrirFinanceiroAdmin() {
+function abrirFinanceiroAdmin(programar = false) {
+  const destino = "financeiro.html" + (programar ? "?agenda=1" : "");
   if (typeof equipeProtegidaAtivaUI === "function" && equipeProtegidaAtivaUI()) {
-    location.href = "financeiro.html";
+    location.href = destino;
     return;
   }
-  window.open("financeiro.html", "_blank");
+  window.open(destino, "_blank");
 }

@@ -8,6 +8,12 @@ let dadosFinanceiro = [];
 let graficoFinanceiro = null;
 let versaoConsultaFinanceiroUI = 0;
 let catalogoConsultaFinanceiroUI = null;
+let abriuAtalhoAgendaFinanceiroUI = false;
+function abrirAtalhoAgendaFinanceiroUI() {
+  if (abriuAtalhoAgendaFinanceiroUI || !new URLSearchParams(location.search).has("agenda")) return;
+  abriuAtalhoAgendaFinanceiroUI = true;
+  abrirAgendaLojaFinanceiroUI();
+}
 function carregarCatalogoConsultaFinanceiroUI() {
   if (!catalogoConsultaFinanceiroUI)
     catalogoConsultaFinanceiroUI = db
@@ -57,6 +63,7 @@ async function entrarFinanceiro() {
     document.getElementById("financeiro-conteudo").hidden = false;
     const agora = new Date(Date.now() - 10 * 60 * 60 * 1000);
     document.getElementById("dia-financeiro").value = diaCuiabaFinanceiro(agora);
+    abrirAtalhoAgendaFinanceiroUI();
     await carregarFinanceiro();
   } catch (e) {
     status.textContent = "Não foi possível abrir o financeiro: " + e.message;
@@ -69,6 +76,7 @@ async function liberarFinanceiroProtegidoUI() {
   document.getElementById("dia-financeiro").value = diaCuiabaFinanceiro(
     new Date(Date.now() - 10 * 60 * 60 * 1000),
   );
+  abrirAtalhoAgendaFinanceiroUI();
   await carregarFinanceiro();
 }
 function diaCuiabaFinanceiro(data) {

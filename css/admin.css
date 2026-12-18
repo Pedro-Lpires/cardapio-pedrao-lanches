@@ -486,6 +486,49 @@
   color: #fff;
 }
 
+.catalogo-ui .catalogo-precos-adicionais {
+  margin-top: 8px;
+  border-top: 1px solid #393939;
+  padding-top: 8px;
+}
+
+.catalogo-ui .catalogo-precos-campos {
+  display: grid;
+  gap: 8px;
+}
+
+.catalogo-ui .catalogo-precos-campos p {
+  margin: 2px 0 4px;
+  color: #ccc;
+  font-size: 0.825rem;
+}
+
+.catalogo-ui .catalogo-preco-adicional {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 8rem);
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #393939;
+  border-radius: 8px;
+  background: #202020;
+  padding: 10px;
+}
+
+.catalogo-ui .catalogo-preco-adicional strong {
+  overflow-wrap: anywhere;
+}
+
+.catalogo-ui .catalogo-preco-adicional small {
+  display: block;
+  margin-top: 3px;
+  color: #ccc;
+  font-size: 0.8rem;
+}
+
+.catalogo-ui .catalogo-preco-adicional input {
+  margin: 4px 0 0;
+}
+
 .linha-form-admin {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

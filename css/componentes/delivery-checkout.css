@@ -442,3 +442,43 @@ body:has(#checkout-entrega-ui:not([hidden])) .menu-inferior {
   margin: 0 0 10px;
   line-height: 1.4;
 }
+.entrega-limite-ui {
+  display: grid;
+  gap: 16px;
+}
+
+.entrega-limite-ui p {
+  margin: 0;
+  color: #ededed;
+  line-height: 1.5;
+}
+
+.entrega-limite-acoes-ui {
+  display: grid;
+  gap: 8px;
+}
+
+.interface-janela .entrega-limite-acoes-ui :is(button, a) {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 9px 12px;
+  margin: 0;
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+}
+
+.entrega-limite-acoes-ui a {
+  color: #fff;
+  background: #252525;
+  border: 1px solid #666;
+  text-decoration: none;
+}
+
+.entrega-limite-acoes-ui :is(button, a):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}

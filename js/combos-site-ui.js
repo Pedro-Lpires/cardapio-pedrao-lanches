@@ -99,12 +99,7 @@ function limparExtrasComboSiteUI(n) {
 function abrirExtrasComboSiteUI(n) {
   const area = document.createElement("div");
   const config = comboSiteUI.lanches[n < 0 ? 0 : n];
-  const permitidos = adicionais.filter(
-    (a) =>
-      produtoAtual.permiteAdicionais !== false &&
-      (produtoAtual.modoAdicional !== "selecionar" ||
-        produtoAtual.adicionaisPermitidos?.includes(a.id)),
-  );
+  const permitidos = adicionais.filter((a) => adicionalPermitidoProdutoLojaUI(produtoAtual, a));
   const descricao = document.createElement("h4");
   descricao.className = "combo-acrescimos-titulo-ui";
   descricao.textContent = n < 0 ? "Acréscimos em todos os lanches" : "Acréscimos deste lanche";
@@ -124,12 +119,13 @@ function abrirExtrasComboSiteUI(n) {
   }
   area.append(descricao);
   permitidos.forEach((a) => {
+    const preco = Number(precoAdicionalProdutoLojaUI(produtoAtual, a)) || 0;
     const row = document.createElement("div");
     row.className = "adicional-combo-auto";
     row.innerHTML =
       '<div class="info-adicional-combo-auto"><strong></strong><span></span></div><div class="controle-adicional-combo-auto"><button type="button">−</button><span></span><button type="button">+</button></div>';
     row.querySelector("strong").textContent = a.nome;
-    row.querySelector(".info-adicional-combo-auto span").textContent = moedaOperacao(a.preco);
+    row.querySelector(".info-adicional-combo-auto span").textContent = moedaOperacao(preco);
     const qtd = row.querySelector(".controle-adicional-combo-auto span");
     qtd.textContent = config.adicionais[a.id]?.qtd || 0;
     row.querySelectorAll("button").forEach(
@@ -143,7 +139,7 @@ function abrirExtrasComboSiteUI(n) {
               (c.adicionais[a.id] = {
                 id: a.id,
                 nome: a.nome,
-                preco: Number(a.preco || 0),
+                preco,
                 qtd: quantidade,
               }),
           );

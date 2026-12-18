@@ -336,12 +336,13 @@ body:has(#central-operacao.central-etapa-modal:not([hidden]))::before {
   color: #c5ffdc;
 }
 .pagamento-escolha-comanda-ui,
-.pagamento-conta-escolhas-ui {
+.pagamento-conta-acoes-ui,
+.pagamento-conta-busca-acoes-ui {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-#area-fechamento-comanda :is(.pagamento-escolha-comanda-ui, .pagamento-conta-escolhas-ui) > button {
+#area-fechamento-comanda :is(.pagamento-escolha-comanda-ui, .pagamento-conta-acoes-ui) > button {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -353,7 +354,6 @@ body:has(#central-operacao.central-etapa-modal:not([hidden]))::before {
   display: flex;
   justify-content: flex-end;
 }
-.pagamento-conta-beneficios-ui,
 .pagamento-valor-parte-ui,
 .pagamento-conta-busca-ui form,
 .pagamento-conta-busca-ui [data-resultado]:not(:empty),
@@ -378,14 +378,13 @@ body:has(#central-operacao.central-etapa-modal:not([hidden]))::before {
   font-size: 16px;
 }
 .pagamento-valor-parte-ui > button,
-.pagamento-conta-beneficios-ui > button,
 .pagamento-conta-busca-ui button,
 .pagamento-cupom-lista-ui button {
   min-height: 44px;
   justify-self: start;
   margin: 0;
 }
-.pagamento-conta-beneficios-ui fieldset,
+.pagamento-conta-busca-ui article,
 .pagamento-cupom-lista-ui article {
   min-width: 0;
   margin: 0;
@@ -396,17 +395,97 @@ body:has(#central-operacao.central-etapa-modal:not([hidden]))::before {
 .pagamento-conta-beneficios-ui p {
   margin: 0;
 }
-.pagamento-conta-beneficios-ui [data-nome-cliente],
-.pagamento-conta-beneficios-ui [data-cupom-escolhido],
-.pagamento-conta-busca-ui [data-resultado]:not(:empty) {
-  margin-top: 8px;
+.pagamento-conta-beneficios-ui {
+  display: grid;
+  gap: 16px;
+}
+.pagamento-conta-resumo-ui {
+  display: grid;
+  gap: 12px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid #424242;
+}
+.pagamento-conta-resumo-ui h3 {
+  margin: 0;
+  text-align: center;
+  font-size: 1.2rem;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.pagamento-conta-resumo-ui p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.pagamento-conta-resumo-ui span {
+  color: #cfcfcf;
+  font-size: 0.875rem;
+}
+.pagamento-conta-resumo-ui strong {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+#area-fechamento-comanda .pagamento-conta-beneficios-ui [data-avancar] {
+  width: auto;
+  min-width: 108px;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 14px;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+#area-fechamento-comanda .pagamento-conta-acoes-ui > button,
+.pagamento-conta-busca-acoes-ui [data-sem-conta] {
+  border: 1px solid #5a5a5a;
+  background: #2a2a2a;
+  font-size: 0.875rem;
+}
+.pagamento-conta-busca-acoes-ui button[type="submit"] {
+  justify-self: end;
+}
+#area-fechamento-comanda .pagamento-conta-beneficios-ui button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.pagamento-conta-beneficios-ui [data-previsao]:not(:empty) {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 0.875rem;
+}
+.pagamento-conta-vinculo-ui,
+.pagamento-conta-beneficios-ui [data-cupom-escolhido] {
   padding: 10px;
   border-radius: 8px;
   background: #262626;
   overflow-wrap: anywhere;
 }
-.pagamento-conta-escolhas-ui [aria-pressed="false"] {
-  background: #313131;
+.pagamento-conta-vinculo-ui [data-nome-cliente] {
+  font-weight: 650;
+}
+.pagamento-conta-busca-ui [data-busca-status] {
+  margin: 0;
+}
+.pagamento-conta-busca-ui :is([data-busca-status], [data-resultado]):not(:empty) {
+  margin-top: 12px;
+}
+.pagamento-conta-busca-ui article {
+  display: grid;
+  gap: 6px;
+  background: #262626;
+  overflow-wrap: anywhere;
+}
+.pagamento-conta-busca-ui article p {
+  margin: 0;
+  color: #cfcfcf;
+  font-size: 0.875rem;
+}
+.pagamento-conta-busca-ui article button {
+  margin-top: 4px;
 }
 /* Respiro entre a escolha de pagamento e o primeiro item selecionável. */
 .operacao-acoes.pagamento-separado-modos {
