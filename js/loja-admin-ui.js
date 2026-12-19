@@ -7,83 +7,346 @@ function abrirAgendaLojaFinanceiroUI() {
   return abrirControleLojaUI(true);
 }
 
+const ajudasAgendaLojaUI = {
+  funcionamento: [
+    "Funcionamento da loja",
+    "Fechar tudo pausa o site e o QR das mesas. Fechar só o site mantém o QR disponível. O atendimento e as comandas abertas continuam funcionando. Usar horários programados devolve o controle à agenda.",
+  ],
+  visoes: [
+    "Visões da agenda",
+    "Data exclusiva programa uma noite. Todos os feriados guarda as regras gerais. Semana define os horários que se repetem. Mês e Ano ajudam a encontrar uma data.",
+  ],
+  semana: [
+    "Horários da semana",
+    "Cada dia define a noite que começa nele. Se segunda abre às 18h e fecha às 2h, ela fecha às 2h de terça.",
+  ],
+  horario: [
+    "Horário da noite",
+    "A data escolhida é o dia em que o turno começa. Se abrir no dia 1 às 18h e fechar às 2h, o fechamento será na madrugada do dia 2. Digite quatro números no formato de 24 horas, como 1800 ou 0200.",
+  ],
+  folga: [
+    "Fechar o turno desta data",
+    "Se marcar dia 1, cancela o turno que começaria no dia 1, inclusive a parte dele que iria até a madrugada do dia 2. A madrugada do dia 1 segue o turno que começou no dia anterior. A noite do dia 2 segue a programação dela.",
+  ],
+  feriado: [
+    "Marcar como feriado",
+    "Inclui a data nas regras gerais de feriados. Para manter um horário exclusivo, preencha Abre e Fecha nesta data. Para seguir o padrão, marque Usar horário padrão dos feriados.",
+  ],
+  herdar: [
+    "Usar horário padrão dos feriados",
+    "Aplica o horário salvo em Horário padrão dos feriados. Dá para definir ou editar pelo botão logo abaixo.",
+  ],
+  feriados: [
+    "Horário padrão dos feriados",
+    "Defina a abertura e o fechamento para as datas programadas para seguir esse padrão. Nesta aba você também ajusta os preços e o frete gerais dos feriados.",
+  ],
+  data: [
+    "Programação da data",
+    "Preços altera os valores, Cardápio seleciona os itens e Entrega define distância, frete e compra mínima. Use Adicionar data para colocar a noite na agenda e depois Salvar programação.",
+  ],
+  salvar: [
+    "Salvar programação",
+    "Guarda os horários da semana e as datas adicionadas à agenda. Use horários programados para aplicar a abertura automática do site e do QR.",
+  ],
+  cardapio: [
+    "Cardápio da data",
+    "Cardápio completo segue os itens disponíveis normalmente. Só itens marcados mostra apenas os que você selecionar durante o turno da data.",
+  ],
+  precos: [
+    "Ajustar preços",
+    "Escolha todos os itens, uma categoria ou um item. Um ajuste individual substitui o ajuste geral naquele item. Em Editar ou remover ajustes você pode mexer em um item de cada vez ou limpar todos.",
+  ],
+  remover: [
+    "Editar ou remover ajustes",
+    "Editar abre o valor de um ajuste salvo. Remover apaga só aquela linha. Remover todos limpa os ajustes de itens desta regra depois da confirmação.",
+  ],
+  entrega: [
+    "Entrega da data",
+    "Permita ou desligue a entrega só nesse turno. Distância limita a área atendida. Preços controla o frete. Compra mínima define quanto o cliente precisa ter em itens para pedir entrega.",
+  ],
+  alcance: [
+    "Distância de entrega",
+    "O limite é conferido pelo percurso. Uma compra acima do mínimo só pode ser entregue dentro da área que você definiu.",
+  ],
+  frete: [
+    "Preço do frete",
+    "Tabela padrão segue a tarifa normal. Um acréscimo soma o mesmo valor em cada faixa. Valores fixos cobram o preço que você digitou para cada faixa durante toda a noite.",
+  ],
+  freteFeriado: [
+    "Frete dos feriados",
+    "Aumentar todas as taxas soma o valor à tabela diurna e à noturna. Definir uma faixa troca o preço-base diurno daquela faixa. Consulte os limites e as tarifas atuais em Tabela padrão de entrega.",
+  ],
+  compra: [
+    "Compra mínima",
+    "Conta o subtotal dos itens antes de cupom e fidelidade, sem o frete. Use 0 km para exigir em todas as entregas. Se preencher 4 km, só passa a exigir acima de 4 km.",
+  ],
+  freteDia: [
+    "Tabela diurna",
+    "As faixas valem das 6h às 23h. Se permitir entrega acima de 10 km, o valor por km incide sobre a distância inteira. O acréscimo de fim de semana ou feriado é cobrado uma vez.",
+  ],
+  freteNoite: [
+    "Tabela noturna",
+    "Das 23h às 6h, valem estas faixas e este limite. Uma data especial pode ter alcance e frete próprios.",
+  ],
+};
+
+function botaoAjudaAgendaLojaUI(chave) {
+  return `<button type="button" class="loja-ajuda" data-loja-ajuda="${chave}" aria-label="Ajuda sobre ${ajudasAgendaLojaUI[chave][0]}">?</button>`;
+}
+
+function prepararAjudasAgendaLojaUI(box) {
+  box.onclick = (evento) => {
+    const botao = evento.target.closest("[data-loja-ajuda]");
+    const ajuda = botao && ajudasAgendaLojaUI[botao.dataset.lojaAjuda];
+    if (!ajuda) return;
+    const [titulo, texto] = ajuda;
+    const corpo = document.createElement("div");
+    corpo.className = "controle-loja-ui loja-ajuda-corpo";
+    const p = document.createElement("p");
+    p.textContent = texto;
+    corpo.append(p);
+    document.body.append(corpo);
+    const janela = abrirJanelaElementoUI(corpo, titulo);
+    janela.addEventListener(
+      "close",
+      () => {
+        corpo.remove();
+        if (botao.isConnected) botao.focus();
+      },
+      { once: true },
+    );
+  };
+}
+
+function campoHoraAgendaLojaUI(rotulo, valor, atributo, obrigatorio = true) {
+  return `<label>${rotulo}<input type="text" ${atributo} data-hora-agenda
+    inputmode="numeric" autocomplete="off" maxlength="5" placeholder="HH:MM"
+    pattern="([01][0-9]|2[0-3]):[0-5][0-9]" value="${escaparOperacao(valor)}" ${obrigatorio ? "required" : ""}></label>`;
+}
+
+function prepararHorasAgendaLojaUI(box) {
+  box.querySelectorAll("[data-hora-agenda]").forEach((campo) => {
+    campo.addEventListener("input", () => {
+      const n = campo.value.replace(/\D/g, "").slice(0, 4);
+      campo.value = n.length > 2 ? n.slice(0, 2) + ":" + n.slice(2) : n;
+    });
+    campo.addEventListener("blur", () => {
+      const n = campo.value.replace(/\D/g, "");
+      if (n.length === 3) campo.value = "0" + n[0] + ":" + n.slice(1);
+      else if (/^\d{1,2}$/.test(n)) campo.value = n.padStart(2, "0") + ":00";
+    });
+  });
+}
+
 function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
   const box = janelaProducaoOperacao("precos-noite-loja", "Preços da noite");
   box.classList.add("controle-loja-ui");
   const precos = { ...atuais };
+  prepararAjudasAgendaLojaUI(box);
+  const janela = box.closest("dialog");
+  janela.addEventListener("cancel", (evento) => {
+    if (janela.dataset.salvandoPrecos) evento.preventDefault();
+  });
   const mostrar = () => {
-    box.innerHTML = `<div class="controle-loja-acoes"><button type="button" data-produtos>Itens</button><button type="button" data-entrega ${somenteItens ? "hidden" : ""}>Taxa de entrega</button></div>
-      <p>Itens: ${precos.produtos ? "ajuste definido" : "seguir a regra anterior"}.${somenteItens ? "" : " Entrega: " + (precos.entrega ? "ajuste definido." : "seguir a regra anterior.")}</p>
-      <div data-editor></div><button type="button" data-concluir>Aplicar à programação</button>`;
-    box.querySelector("[data-concluir]").onclick = () => {
+    box.innerHTML = `<div class="controle-loja-acoes" ${somenteItens ? "hidden" : ""}><button type="button" data-produtos>Itens</button><button type="button" data-entrega>Taxa de entrega</button></div>
+      <div data-editor></div><button type="button" data-concluir>${somenteItens ? "Aplicar à programação" : "Salvar preços e frete"}</button>
+      <p data-retorno-precos role="status"></p>`;
+    const concluir = box.querySelector("[data-concluir]");
+    concluir.onclick = async () => {
+      if (concluir.disabled) return;
       const formulario = box.querySelector("[data-editor] form");
       if (formulario?.dataset.alterado) {
         if (!formulario.reportValidity()) return;
         formulario.requestSubmit();
       }
-      salvar(precos);
-      box.closest("dialog").close();
+      const retorno = box.querySelector("[data-retorno-precos]");
+      const controles = [...janela.querySelectorAll("button:not(:disabled)")];
+      controles.forEach((botao) => (botao.disabled = true));
+      janela.dataset.salvandoPrecos = "sim";
+      retorno.textContent = "Salvando…";
+      try {
+        await salvar(precos);
+        janela.close();
+      } catch (erro) {
+        retorno.textContent = erro.message || "Não foi possível salvar os preços.";
+      } finally {
+        delete janela.dataset.salvandoPrecos;
+        controles.forEach((botao) => (botao.disabled = false));
+      }
     };
     const editor = box.querySelector("[data-editor]");
+    let secao;
     const textoAjuste = "Acréscimo (R$)";
     const lerCentavos = (campo) => Math.round(Number(campo.value) * 100);
-    box.querySelector("[data-produtos]").onclick = async () => {
+
+    const carregarItens = async () => {
       editor.textContent = "Carregando itens…";
       try {
-        const snap = await db.collection("produtos").where("ativo", "==", true).get();
-        if (!editor.isConnected) return;
-        const lista = snap.docs.map((d) => ({ id: d.id, nome: d.data().nome }));
-        lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-        const atual = precos.produtos || {};
-        editor.innerHTML = `<form><label>Aplicar em<select data-alvo><option value="todos">Todos os itens</option><optgroup label="Por categoria"><option value="cat:lanches">Todos os lanches</option><option value="cat:combos">Todos os combos</option><option value="cat:batatas">Todas as batatas</option><option value="cat:bebidas">Todas as bebidas</option></optgroup><optgroup label="Item único">${lista.map(({ id, nome }) => `<option value="item:${escaparOperacao(id)}">${escaparOperacao(nome)}</option>`).join("")}</optgroup></select></label>
-          <label>${textoAjuste}<input data-valor type="number" min="0" max="1000" step="0.01" required></label>
-          <button type="submit">Guardar preço</button><button type="button" data-limpar>Remover ajustes de itens</button></form>
-          <p>${(atual.itens || []).length} item(ns) com preço específico. O valor específico prevalece sobre o ajuste geral.</p>`;
+        const snap =
+          typeof carregarCatalogoConsultaFinanceiroUI === "function"
+            ? await carregarCatalogoConsultaFinanceiroUI()
+            : await db.collection("produtos").get();
+        if (!editor.isConnected || secao !== "itens") return;
+        const produtos = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+        const nomes = new Map(produtos.map((p) => [p.id, p.nome]));
+        const individuais = new Set(precos.produtos?.itens?.map((i) => i.id));
+        const lista = produtos.filter(
+          (p) => p.ativo || p.disponivelAtendimento || individuais.has(p.id),
+        );
+        for (const id of individuais)
+          if (!nomes.has(id)) lista.push({ id, nome: "Item fora do catálogo" });
+        editor.innerHTML = `<form>
+          <div class="loja-titulo-ajuda"><strong>Ajustar preços</strong>${botaoAjudaAgendaLojaUI("precos")}</div>
+          <label>Aplicar em<select data-alvo><option value="todos">Todos os itens</option><optgroup label="Por categoria"><option value="cat:lanches">Todos os lanches</option><option value="cat:combos">Todos os combos</option><option value="cat:batatas">Todas as batatas</option><option value="cat:bebidas">Todas as bebidas</option></optgroup><optgroup label="Item único">${lista.map(({ id, nome }) => `<option value="item:${escaparOperacao(id)}">${escaparOperacao(nome)}</option>`).join("")}</optgroup></select></label>
+          <label>${textoAjuste}<input data-valor type="number" min="0" max="1000" step="0.01" inputmode="decimal" required></label>
+          <button type="submit">Guardar ajuste</button>
+          <div class="loja-linha-ajuda"><button type="button" class="loja-secundario" data-editar-ajustes>Editar ou remover ajustes</button>${botaoAjudaAgendaLojaUI("remover")}</div>
+          <p data-ajuste-estado role="status"></p></form>`;
         const alvo = editor.querySelector("[data-alvo]");
         const valor = editor.querySelector("[data-valor]");
-        alvo.value = atual.categoria ? "cat:" + atual.categoria : "todos";
-        alvo.onchange = () => {
-          const item = atual.itens?.find((i) => "item:" + i.id === alvo.value);
-          const n = alvo.value.startsWith("item:") ? item?.centavos : atual.centavos;
-          valor.value = Number.isSafeInteger(n) ? n / 100 : "";
-        };
-        alvo.onchange();
         const formulario = editor.querySelector("form");
+        const status = editor.querySelector("[data-ajuste-estado]");
+        const gerenciar = editor.querySelector("[data-editar-ajustes]");
+        const escolher = (chave) => {
+          alvo.value = chave;
+          const atual = precos.produtos || {};
+          const item = atual.itens?.find((i) => "item:" + i.id === chave);
+          const mesmaCategoria = (atual.categoria || "") === (chave.split(":")[1] || "");
+          const n = chave.startsWith("item:")
+            ? item?.centavos
+            : mesmaCategoria
+              ? atual.centavos
+              : undefined;
+          valor.value = Number.isSafeInteger(n) ? n / 100 : "";
+          delete formulario.dataset.alterado;
+        };
+        const geral = () =>
+          precos.produtos?.categoria ? "cat:" + precos.produtos.categoria : "todos";
+        const atualizarGerencia = () => {
+          gerenciar.disabled = !(
+            precos.produtos?.itens?.length || Number.isSafeInteger(precos.produtos?.centavos)
+          );
+        };
+        escolher(geral());
+        alvo.onchange = () => escolher(alvo.value);
         valor.oninput = () => (formulario.dataset.alterado = "true");
         formulario.onsubmit = (e) => {
           e.preventDefault();
+          const atual = precos.produtos || {};
           const centavos = lerCentavos(valor);
           if (alvo.value.startsWith("item:")) {
             const id = alvo.value.slice(5);
-            const itens = (atual.itens || []).filter((i) => i.id !== id);
-            itens.push({ id, centavos });
-            precos.produtos = { ...atual, itens };
+            precos.produtos = {
+              ...atual,
+              itens: [...(atual.itens || []).filter((i) => i.id !== id), { id, centavos }],
+            };
           } else
             precos.produtos = {
               ...atual,
               centavos,
               categoria: alvo.value.startsWith("cat:") ? alvo.value.slice(4) : "",
             };
-          mostrar();
+          delete formulario.dataset.alterado;
+          atualizarGerencia();
+          status.textContent = "Ajuste guardado.";
         };
-        editor.querySelector("[data-limpar]").onclick = () => {
-          delete precos.produtos;
-          mostrar();
+        gerenciar.onclick = () => {
+          const ajustes = janelaProducaoOperacao(
+            "gerenciar-precos-noite-loja",
+            "Editar ou remover ajustes",
+          );
+          ajustes.classList.add("controle-loja-ui");
+          prepararAjudasAgendaLojaUI(ajustes);
+          const fechar = () => ajustes.closest("dialog").close();
+          const selecionar = (chave) => {
+            escolher(chave);
+            atualizarGerencia();
+            status.textContent = "";
+            fechar();
+            requestAnimationFrame(() => valor.focus());
+          };
+          const desenhar = () => {
+            const atual = precos.produtos || {};
+            const linhas = (atual.itens || []).map(({ id, centavos }) => ({
+              id,
+              centavos,
+              chave: "item:" + id,
+              nome: nomes.get(id) || "Item fora do catálogo",
+            }));
+            if (Number.isSafeInteger(atual.centavos))
+              linhas.unshift({
+                centavos: atual.centavos,
+                chave: geral(),
+                nome:
+                  alvo.querySelector(`option[value="${geral()}"]`)?.textContent || "Ajuste geral",
+              });
+            ajustes.innerHTML = `<div class="loja-titulo-ajuda"><strong>Ajustes guardados</strong>${botaoAjudaAgendaLojaUI("remover")}</div>
+              <div data-lista-ajustes></div>
+              ${linhas.length ? '<button type="button" data-remover-todos>Remover todos os ajustes</button>' : "<p>Nenhum ajuste guardado.</p>"}
+              <p data-ajuste-retorno role="status"></p>`;
+            const area = ajustes.querySelector("[data-lista-ajustes]");
+            for (const linha of linhas) {
+              const registro = document.createElement("div");
+              registro.className = "loja-ajuste-registro";
+              registro.innerHTML = `<strong>${escaparOperacao(linha.nome)}</strong><small>+${moedaOperacao(linha.centavos / 100)}</small>
+                <div class="loja-agenda-acoes"><button type="button" data-editar>Editar</button><button type="button" class="loja-secundario" data-remover>Remover</button></div>`;
+              registro.querySelector("[data-editar]").onclick = () => selecionar(linha.chave);
+              registro.querySelector("[data-remover]").onclick = () => {
+                if (linha.id) atual.itens = (atual.itens || []).filter((i) => i.id !== linha.id);
+                else {
+                  delete atual.centavos;
+                  delete atual.categoria;
+                }
+                if (!atual.itens?.length && !Number.isSafeInteger(atual.centavos))
+                  delete precos.produtos;
+                escolher(alvo.value);
+                atualizarGerencia();
+                desenhar();
+                ajustes.querySelector("[data-ajuste-retorno]").textContent = "Ajuste removido.";
+              };
+              area.append(registro);
+            }
+            const removerTodos = ajustes.querySelector("[data-remover-todos]");
+            if (removerTodos)
+              removerTodos.onclick = async () => {
+                if (
+                  !(await confirmarOperacao(
+                    "Remover todos os ajustes de preços dos itens desta regra?",
+                  ))
+                )
+                  return;
+                delete precos.produtos;
+                escolher("todos");
+                atualizarGerencia();
+                status.textContent = "Ajustes de itens removidos.";
+                fechar();
+              };
+          };
+          desenhar();
         };
+        atualizarGerencia();
       } catch {
         editor.textContent = "Não foi possível buscar os itens. Tente novamente.";
       }
     };
+    box.querySelector("[data-produtos]").onclick = () => {
+      secao = "itens";
+      carregarItens();
+    };
+    if (somenteItens) box.querySelector("[data-produtos]").click();
     box.querySelector("[data-entrega]").onclick = () => {
-      const atual = precos.entrega || {};
-      editor.innerHTML = `<p>Valores de dia: R$ 6 até 2 km, R$ 7 até 3 km, R$ 8 até 4 km, R$ 10 até 5 km, R$ 11 até 6 km, R$ 13 até 7 km, R$ 14 até 8 km, R$ 15 até 9 km e R$ 16 até 10 km. Acima disso, R$ 2/km.</p>
-        <p>Fins de semana e feriados somam R$ 1 de dia. Das 23h às 6h, a tabela muda para R$ 10, R$ 12 e R$ 15, com limite de 4 km. O acréscimo vale também nessa tabela. Substituir uma faixa vale para o preço-base de dia.</p>
+      secao = "entrega";
+      editor.innerHTML = `<div class="loja-titulo-ajuda"><strong>Ajustar o frete</strong>${botaoAjudaAgendaLojaUI("freteFeriado")}</div>
         <form><label>Aplicar em<select data-alvo><option value="todos">Aumentar todas as taxas</option>${[2, 3, 4, 5, 6, 7, 8, 9, 10].map((km) => `<option value="${km}">Definir base até ${km} km</option>`).join("")}</select></label>
         <label><span data-rotulo>${textoAjuste}</span><input data-valor type="number" min="0" max="1000" step="0.01" required></label>
-        <button type="submit">Guardar taxa</button><button type="button" data-limpar>Remover ajustes de entrega</button></form>`;
+        <button type="submit">Guardar taxa</button><button type="button" data-limpar>Remover ajustes de entrega</button><p role="status"></p></form>`;
       const alvo = editor.querySelector("[data-alvo]");
       const valor = editor.querySelector("[data-valor]");
+      const aviso = editor.querySelector('[role="status"]');
       alvo.onchange = () => {
+        const atual = precos.entrega || {};
         const geral = alvo.value === "todos";
         editor.querySelector("[data-rotulo]").textContent = geral ? textoAjuste : "Preço-base (R$)";
         const n = geral ? atual.centavos : atual.faixas?.[alvo.value];
@@ -94,16 +357,20 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
       valor.oninput = () => (formulario.dataset.alterado = "true");
       formulario.onsubmit = (e) => {
         e.preventDefault();
+        const atual = precos.entrega || {};
         const centavos = lerCentavos(valor);
         precos.entrega =
           alvo.value === "todos"
             ? { ...atual, centavos }
             : { ...atual, faixas: { ...atual.faixas, [alvo.value]: centavos } };
-        mostrar();
+        delete formulario.dataset.alterado;
+        aviso.textContent = "Ajuste guardado.";
       };
       editor.querySelector("[data-limpar]").onclick = () => {
         delete precos.entrega;
-        mostrar();
+        alvo.onchange();
+        delete formulario.dataset.alterado;
+        aviso.textContent = "Ajustes de entrega removidos.";
       };
     };
   };
@@ -166,8 +433,53 @@ async function abrirControleLojaUI(programacao = false) {
     const ref = db.collection("config").doc("loja");
     let config = (await ref.get()).data() || {};
     if (!box.isConnected) return;
-    box.innerHTML =
-      '<div data-estado></div><div class="controle-loja-acoes"><button data-acao="alternar">Fechar tudo</button><button data-acao="site">Fechar só site delivery</button><button data-acao="programado">Usar horários programados</button></div><p>O site delivery inclui entrega, retirada e consumo no local pedidos pelo index. O autoatendimento é o pedido pelo QR da mesa. Fechar não encerra comandas existentes nem impede o funcionário de atendê-las.</p><p>Uma escolha manual permanece até você mudar ou voltar aos horários programados. A virada dos relatórios é às 10h, independente da abertura.</p><form><fieldset><legend>Horários da semana</legend><p>Horário da noite que começa no dia indicado. Ex.: segunda 18:00–01:00 termina na terça.</p><div data-semana></div></fieldset><fieldset><legend>Data especial / feriado</legend><label>Nome da data (opcional)<input type="text" data-nome maxlength="80" placeholder="Ex.: Natal, Ano-Novo"></label><label>Noite que começa em<input type="date" data-data></label><p>O fechamento após a meia-noite acontece na manhã seguinte. Cadastre cada data separadamente.</p><label class="loja-check"><input type="checkbox" data-folga>Não abrir nessa noite</label><div class="loja-horas"><label>Abre<input type="time" data-abre value="18:00"></label><label>Fecha<input type="time" data-fecha value="03:00"></label></div><button type="button" data-adicionar>Adicionar / substituir data</button><div data-excecoes></div></fieldset><button type="submit">Salvar horários</button><p>Salvar guarda a programação. Para ela comandar a loja, escolha “Usar horários programados”.</p></form><p data-status role="status" aria-live="polite"></p>';
+    box.innerHTML = `<div class="loja-titulo-ajuda"><strong>Estado da loja</strong>${botaoAjudaAgendaLojaUI("funcionamento")}</div>
+      <div data-estado></div>
+      <div class="controle-loja-acoes loja-acoes-empilhadas">
+        <button data-acao="alternar">Fechar tudo</button><button data-acao="site">Fechar só o site delivery</button>
+        <button data-acao="programado">Usar horários programados</button>
+      </div>
+      <form>
+        <div class="loja-titulo-ajuda"><strong>Programação da loja</strong>${botaoAjudaAgendaLojaUI("visoes")}</div>
+        <div class="loja-visoes" role="group" aria-label="Programação por data">
+          <button type="button" data-visao-agenda="data" aria-controls="loja-agenda-data">Data exclusiva</button>
+          <button type="button" data-visao-agenda="feriados" aria-controls="loja-agenda-feriados">Todos os feriados</button>
+        </div>
+        <div class="loja-visoes loja-visoes-calendario" role="group" aria-label="Calendário e semana">
+          <button type="button" data-visao-agenda="semana" aria-controls="loja-agenda-semana">Semana</button>
+          <button type="button" data-visao-agenda="mes" aria-controls="loja-agenda-calendario">Mês</button>
+          <button type="button" data-visao-agenda="ano" aria-controls="loja-agenda-calendario">Ano</button>
+        </div>
+        <section id="loja-agenda-feriados" class="loja-dia loja-padrao-feriados" aria-label="Regras gerais dos feriados" hidden>
+          <div class="loja-titulo-ajuda"><strong>Horário padrão dos feriados</strong>${botaoAjudaAgendaLojaUI("feriados")}</div>
+          <p data-resumo-feriados role="status"></p>
+          <button type="button" data-feriados>Definir horário</button>
+          <button type="button" class="loja-secundario" data-precos-feriados>Preços e frete dos feriados</button>
+        </section>
+        <div id="loja-agenda-calendario" class="loja-calendario" data-calendario hidden></div>
+        <fieldset id="loja-agenda-semana" hidden><legend>Horários da semana ${botaoAjudaAgendaLojaUI("semana")}</legend><div data-semana></div></fieldset>
+        <fieldset id="loja-agenda-data"><legend>Data exclusiva ${botaoAjudaAgendaLojaUI("data")}</legend>
+          <div class="loja-par-campos"><label>Noite que começa em<input type="date" data-data></label>
+          <label>Nome da data (opcional)<input type="text" data-nome maxlength="80" placeholder="Ex.: Natal"></label></div>
+          <div class="loja-linha-ajuda"><label class="loja-check"><input type="checkbox" data-folga>Fechar o turno desta data</label>${botaoAjudaAgendaLojaUI("folga")}</div>
+          <div class="loja-linha-ajuda"><label class="loja-check"><input type="checkbox" data-feriado>Esta data é um feriado</label>${botaoAjudaAgendaLojaUI("feriado")}</div>
+          <div class="loja-linha-ajuda" data-linha-herdar hidden><label class="loja-check"><input type="checkbox" data-herdar-horario>Usar horário padrão dos feriados</label>${botaoAjudaAgendaLojaUI("herdar")}</div>
+          <div class="loja-horario-herdado" data-horario-herdado hidden>
+            <p data-resumo-herdado></p><button type="button" class="loja-secundario" data-feriados-data>Editar horário padrão</button>
+          </div>
+          <div class="loja-horas" data-horas-data>${campoHoraAgendaLojaUI("Abre", "18:00", "data-abre", false)}${campoHoraAgendaLojaUI("Fecha", "03:00", "data-fecha", false)}${botaoAjudaAgendaLojaUI("horario")}</div>
+          <div class="loja-dia loja-opcoes-data">
+            <div class="loja-config-data">
+              <div class="loja-linha-ajuda"><button type="button" data-precos-data>Preços desta data</button>${botaoAjudaAgendaLojaUI("precos")}</div>
+              <div class="loja-linha-ajuda"><button type="button" data-cardapio-data>Cardápio da data</button>${botaoAjudaAgendaLojaUI("cardapio")}</div>
+              <div class="loja-linha-ajuda"><button type="button" data-entrega-data>Entrega da data</button>${botaoAjudaAgendaLojaUI("entrega")}</div>
+            </div><small data-resumo-data></small>
+          </div>
+          <button type="button" data-adicionar>Adicionar data à agenda</button><div data-excecoes></div>
+        </fieldset>
+        <div class="loja-linha-ajuda loja-salvar" data-salvar-agenda><button type="submit">Salvar programação</button>${botaoAjudaAgendaLojaUI("salvar")}</div>
+      </form><p data-status role="status" aria-live="polite"></p>`;
+    prepararAjudasAgendaLojaUI(box);
     const status = box.querySelector("[data-status]");
     let excecoes = { ...(config.excecoes || {}) };
     let feriadosAgenda = { ...(config.feriados || {}) };
@@ -244,62 +556,102 @@ async function abrirControleLojaUI(programacao = false) {
       mostrarEstado();
       return;
     }
-    const areaEspecial = box.querySelector("fieldset:last-of-type");
-    if (typeof areaEspecial.insertAdjacentHTML === "function")
-      areaEspecial.parentElement.insertAdjacentHTML(
-        "afterbegin",
-        '<div class="loja-visoes" role="group" aria-label="Visões da agenda"><button type="button" data-visao-agenda="semana">Semana</button><button type="button" data-visao-agenda="mes">Mês</button><button type="button" data-visao-agenda="ano">Ano</button><button type="button" data-visao-agenda="data">Data especial</button></div><div class="loja-calendario" data-calendario hidden></div>',
+    const botaoFeriados = box.querySelector("[data-feriados]");
+    const botaoFeriadosData = box.querySelector("[data-feriados-data]");
+    const salvarRegrasFeriados = async (ajuste, mensagem) => {
+      const feriados = await db.runTransaction(async (t) => {
+        const loja = (await t.get(ref)).data() || {};
+        const anteriores = loja.feriados || {};
+        if (serializarOperacao(anteriores) !== serializarOperacao(config.feriados || {}))
+          throw Error("As regras de feriado mudaram em outra tela. Reabra a agenda para conferir.");
+        const atualizados = { ...anteriores, ...ajuste };
+        t.set(ref, { ...loja, feriados: atualizados });
+        return atualizados;
+      });
+      config.feriados = feriados;
+      feriadosAgenda = { ...feriados };
+      atualizarHorarioDaData();
+      mostrarEstado();
+      mostrarExcecoes();
+      status.textContent = mensagem;
+    };
+    box.querySelector("[data-precos-feriados]").onclick = () =>
+      editarPrecosNoiteLojaUI(feriadosAgenda.precos, (precos) =>
+        salvarRegrasFeriados({ precos }, "Preços e frete dos feriados salvos."),
       );
-    if (typeof areaEspecial.insertAdjacentHTML === "function")
-      areaEspecial.insertAdjacentHTML(
-        "afterbegin",
-        '<div class="controle-loja-acoes"><button type="button" data-feriados>Todos os feriados</button><button type="button" data-exclusivo>Data exclusiva</button></div>',
-      );
-    if (typeof areaEspecial.insertAdjacentHTML === "function")
-      areaEspecial.insertAdjacentHTML(
-        "beforeend",
-        '<div class="loja-dia"><label class="loja-check"><input type="checkbox" data-feriado>Esta data é um feriado</label><label class="loja-check"><input type="checkbox" data-herdar-horario>Usar horário padrão dos feriados</label><div class="loja-config-data"><button type="button" data-precos-data>Preços desta data</button><button type="button" data-cardapio-data>Cardápio da data</button><button type="button" data-entrega-data>Entrega da data</button></div><small data-resumo-data></small></div>',
-      );
-    areaEspecial.append(
-      box.querySelector("[data-adicionar]"),
-      box.querySelector("[data-excecoes]"),
-    );
-    box.querySelector("[data-feriados]").onclick = () => {
-      const editor = janelaProducaoOperacao("config-feriados-loja", "Todos os feriados");
+    const abrirHorarioFeriados = () => {
+      const editor = janelaProducaoOperacao("config-feriados-loja", "Horário dos feriados");
       editor.classList.add("controle-loja-ui");
-      const h = feriadosAgenda.horario || { ativo: true, abre: "18:00", fecha: "04:00" };
-      editor.innerHTML = `<p>Vale para as datas marcadas como feriado na agenda. Um ajuste exclusivo da data tem prioridade.</p>
-        <div class="controle-loja-acoes"><button type="button" data-editar-horario>Horários</button><button type="button" data-editar-precos>Preços</button></div>
-        <form hidden><div class="loja-horas"><label>Abre<input data-inicio type="time" value="${escaparOperacao(h.abre)}" required></label><label>Fecha<input data-fim type="time" value="${escaparOperacao(h.fecha)}" required></label></div><button type="submit">Aplicar horário</button></form><p data-dica role="status"></p>`;
+      const h = feriadosAgenda.horario;
+      editor.innerHTML = `<form>
+        <fieldset><legend>Horário padrão ${botaoAjudaAgendaLojaUI("horario")}</legend>
+          <div class="loja-horas">${campoHoraAgendaLojaUI("Abre", h?.abre || "", "data-inicio")}${campoHoraAgendaLojaUI("Fecha", h?.fecha || "", "data-fim")}</div>
+        </fieldset>
+        <button type="submit">Salvar horário padrão</button>
+        <p data-dica role="status"></p>
+      </form>`;
+      prepararAjudasAgendaLojaUI(editor);
+      prepararHorasAgendaLojaUI(editor);
       const form = editor.querySelector("form");
       const dica = editor.querySelector("[data-dica]");
-      editor.querySelector("[data-editar-horario]").onclick = () => {
-        form.hidden = false;
-      };
-      editor.querySelector("[data-editar-precos]").onclick = () =>
-        editarPrecosNoiteLojaUI(feriadosAgenda.precos, (precos) => {
-          feriadosAgenda.precos = precos;
-          dica.textContent = "Preços guardados. Salve a programação na Agenda da loja.";
-        });
-      form.onsubmit = (e) => {
+      const janela = editor.closest("dialog");
+      const botaoSalvar = editor.querySelector('button[type="submit"]');
+      const controles = [botaoSalvar, ...janela.querySelectorAll("header button")];
+      janela.addEventListener("cancel", (e) => {
+        if (botaoSalvar.disabled) e.preventDefault();
+      });
+      form.onsubmit = async (e) => {
         e.preventDefault();
-        feriadosAgenda.horario = {
+        if (botaoSalvar.disabled) return;
+        const horario = {
           ativo: true,
           abre: form.querySelector("[data-inicio]").value,
           fecha: form.querySelector("[data-fim]").value,
         };
-        dica.textContent = "Horário guardado. Salve a programação na Agenda da loja.";
+        controles.forEach((botao) => (botao.disabled = true));
+        dica.textContent = "Salvando horário…";
+        try {
+          await salvarRegrasFeriados({ horario }, "Horário padrão dos feriados salvo.");
+          janela.close();
+        } catch (erro) {
+          dica.textContent = erro.message || "Não foi possível salvar o horário. Tente novamente.";
+        } finally {
+          controles.forEach((botao) => (botao.disabled = false));
+        }
       };
     };
-    box.querySelector("[data-exclusivo]").onclick = () => box.querySelector("[data-data]").focus();
+    botaoFeriados.onclick = botaoFeriadosData.onclick = abrirHorarioFeriados;
     const campoFeriado = box.querySelector("[data-feriado]");
     const campoHerdarHorario = box.querySelector("[data-herdar-horario]");
-    campoFeriado.onchange = () => {
-      campoHerdarHorario.checked = campoFeriado.checked;
-      campoHerdarHorario.disabled = !campoFeriado.checked;
+    const campoFolga = box.querySelector("[data-folga]");
+    const horasData = box.querySelector("[data-horas-data]");
+    const atualizarHorarioDaData = () => {
+      const h = feriadosAgenda.horario;
+      const resumo = h?.ativo
+        ? h.abre + " às " + h.fecha + (h.fecha <= h.abre ? " do dia seguinte" : "")
+        : h
+          ? "Turno fechado"
+          : "Horário padrão ainda não definido";
+      box.querySelector("[data-resumo-feriados]").textContent = resumo;
+      box.querySelector("[data-resumo-herdado]").textContent = resumo;
+      botaoFeriados.textContent = h ? "Editar horário" : "Definir horário";
+      botaoFeriadosData.textContent = h ? "Editar horário padrão" : "Definir horário padrão";
+      if (!campoFeriado.checked) campoHerdarHorario.checked = false;
+      campoHerdarHorario.disabled = !campoFeriado.checked || campoFolga.checked;
+      box.querySelector("[data-linha-herdar]").hidden = campoHerdarHorario.disabled;
+      const usarPadrao = campoHerdarHorario.checked && !campoHerdarHorario.disabled;
+      box.querySelector("[data-horario-herdado]").hidden = !usarPadrao;
+      horasData.hidden = campoFolga.checked || usarPadrao;
+      for (const atributo of ["data-abre", "data-fecha"])
+        box.querySelector("fieldset:last-of-type [" + atributo + "]").disabled = horasData.hidden;
     };
-    campoFeriado.onchange();
+    campoFeriado.onchange =
+      campoFolga.onchange =
+      campoHerdarHorario.onchange =
+        atualizarHorarioDaData;
+    atualizarHorarioDaData();
     const resumoData = () => {
+      const minimo = entregaData?.minimo;
       box.querySelector("[data-resumo-data]").textContent = [
         cardapioData ? cardapioData.length + " item(ns) selecionado(s)" : "Cardápio completo",
         entregaData?.ativa === false
@@ -312,6 +664,13 @@ async function abrirControleLojaUI(programacao = false) {
           : entregaData?.modo === "acrescimo"
             ? "Acréscimo na entrega"
             : "",
+        minimo
+          ? "Mínimo de " +
+            moedaOperacao(minimo.centavos / 100) +
+            (minimo.acimaKm ? " acima de " + minimo.acimaKm.toLocaleString("pt-BR") + " km" : "")
+          : minimo === null
+            ? "Sem compra mínima"
+            : "",
       ]
         .filter(Boolean)
         .join(" · ");
@@ -321,8 +680,7 @@ async function abrirControleLojaUI(programacao = false) {
         precosData,
         (precos) => {
           precosData = precos;
-          status.textContent =
-            "Preços guardados. Adicione ou substitua a data e salve a programação.";
+          status.textContent = "Preços guardados. Adicione a data à agenda e salve a programação.";
         },
         true,
       );
@@ -330,15 +688,13 @@ async function abrirControleLojaUI(programacao = false) {
       editarCardapioDataLojaUI(cardapioData, (cardapio) => {
         cardapioData = cardapio;
         resumoData();
-        status.textContent =
-          "Cardápio guardado. Adicione ou substitua a data e salve a programação.";
+        status.textContent = "Cardápio guardado. Adicione a data à agenda e salve a programação.";
       });
     box.querySelector("[data-entrega-data]").onclick = () =>
       editarEntregaDataLojaUI(entregaData, config.entregaPadrao, (entrega) => {
         entregaData = entrega;
         resumoData();
-        status.textContent =
-          "Entrega guardada. Adicione ou substitua a data e salve a programação.";
+        status.textContent = "Entrega guardada. Adicione a data à agenda e salve a programação.";
       });
     resumoData();
     const semana = config.horarios || horariosPadraoLojaUI();
@@ -353,18 +709,19 @@ async function abrirControleLojaUI(programacao = false) {
     ]
       .map((nome, i) => {
         const h = semana[i] || {};
-        return `<div class="loja-dia" data-dia="${i}"><label class="loja-check"><input type="checkbox" data-ativo ${h.ativo ? "checked" : ""}>${nome}</label><div class="loja-horas"><label>Abre<input aria-label="Abre ${nome}" type="time" data-abre value="${escaparOperacao(h.abre || "18:00")}" required></label><label>Fecha<input aria-label="Fecha ${nome}" type="time" data-fecha value="${escaparOperacao(h.fecha || "01:00")}" required></label></div></div>`;
+        return `<div class="loja-dia" data-dia="${i}"><label class="loja-check"><input type="checkbox" data-ativo ${h.ativo ? "checked" : ""}>${nome}</label><div class="loja-horas">${campoHoraAgendaLojaUI("Abre", h.abre || "18:00", 'data-abre aria-label="Abre ' + nome + '"')}${campoHoraAgendaLojaUI("Fecha", h.fecha || "01:00", 'data-fecha aria-label="Fecha ' + nome + '"')}</div></div>`;
       })
       .join("");
+    prepararHorasAgendaLojaUI(box);
     const editarData = (data) => {
       const regra = excecoes[data];
       const horario = horarioDiaLojaUI({ ...config, excecoes, feriados: feriadosAgenda }, data);
       box.querySelector("[data-data]").value = data;
       box.querySelector("[data-nome]").value = regra?.nome || "";
-      box.querySelector("[data-folga]").checked = regra?.ativo === false;
+      campoFolga.checked = regra?.ativo === false;
       campoFeriado.checked = regra?.feriado === true;
-      campoFeriado.onchange();
       campoHerdarHorario.checked = regra?.herdarHorario === true;
+      atualizarHorarioDaData();
       precosData = { ...regra?.precos };
       cardapioData = regra?.cardapio || null;
       entregaData = regra?.entrega || null;
@@ -374,7 +731,7 @@ async function abrirControleLojaUI(programacao = false) {
         regra?.fecha || horario?.fecha || "01:00";
       resumoData();
       box.querySelector("[data-data]").focus();
-      status.textContent = regra ? "Edite a data, adicione à agenda e salve os horários." : "";
+      status.textContent = regra ? "Edite a data, adicione à agenda e salve a programação." : "";
     };
     box.querySelector("[data-data]").onchange = (e) => {
       if (excecoes[e.target.value]) editarData(e.target.value);
@@ -399,7 +756,7 @@ async function abrirControleLojaUI(programacao = false) {
         const horario = document.createElement("p");
         const h = horarioDiaLojaUI({ ...config, excecoes, feriados: feriadosAgenda }, data);
         const intervalo = intervaloLojaUI(data, h);
-        horario.textContent = `${data.split("-").reverse().join("/")} · ${h?.ativo ? h.abre + " até " + h.fecha + (intervalo && dataLojaUI(intervalo.fim) !== data ? " de " + dataLojaUI(intervalo.fim).split("-").reverse().join("/") : "") : "Não abrir nessa noite"}${regra.precos ? " · Preços próprios" : ""}${regra.cardapio ? " · " + regra.cardapio.length + " itens" : ""}${regra.entrega?.ativa === false ? " · Sem entrega" : regra.entrega?.limiteKm ? " · Entrega até " + regra.entrega.limiteKm + " km" : ""}`;
+        horario.textContent = `${data.split("-").reverse().join("/")} · ${h?.ativo ? h.abre + " até " + h.fecha + (intervalo && dataLojaUI(intervalo.fim) !== data ? " de " + dataLojaUI(intervalo.fim).split("-").reverse().join("/") : "") : "Turno fechado"}${regra.precos ? " · Preços próprios" : ""}${regra.cardapio ? " · " + regra.cardapio.length + " itens" : ""}${regra.entrega?.ativa === false ? " · Sem entrega" : regra.entrega?.limiteKm ? " · Entrega até " + regra.entrega.limiteKm + " km" : ""}`;
         const selo = document.createElement("small");
         const salva =
           serializarOperacao(config.excecoes?.[data] || null) === serializarOperacao(regra);
@@ -423,7 +780,7 @@ async function abrirControleLojaUI(programacao = false) {
         remover.onclick = () => {
           delete excecoes[data];
           mostrarExcecoes();
-          status.textContent = "Salve os horários para aplicar a remoção.";
+          status.textContent = "Salve a programação para aplicar a remoção.";
         };
         acoes.append(editar, remover);
         linha.append(texto, acoes);
@@ -439,16 +796,21 @@ async function abrirControleLojaUI(programacao = false) {
       }
       const regra = {
         nome: box.querySelector("[data-nome]").value.trim(),
-        ativo: !box.querySelector("[data-folga]").checked,
+        ativo: !campoFolga.checked,
         abre: box.querySelector("fieldset:last-of-type [data-abre]").value,
         fecha: box.querySelector("fieldset:last-of-type [data-fecha]").value,
       };
       if (campoFeriado.checked) regra.feriado = true;
       if (regra.feriado && regra.ativo && campoHerdarHorario.checked) regra.herdarHorario = true;
+      if (regra.herdarHorario && !feriadosAgenda.horario && !excecoes[data]?.herdarHorario) {
+        status.textContent = "Defina o horário padrão dos feriados para usar nesta data.";
+        botaoFeriadosData.focus();
+        return;
+      }
       if (Object.keys(precosData).length) regra.precos = precosData;
       if (cardapioData) regra.cardapio = cardapioData;
       if (entregaData) regra.entrega = entregaData;
-      if (regra.ativo && !intervaloLojaUI(data, regra)) {
+      if (regra.ativo && !regra.herdarHorario && !intervaloLojaUI(data, regra)) {
         status.textContent = "Informe abertura e fechamento.";
         return;
       }
@@ -457,13 +819,13 @@ async function abrirControleLojaUI(programacao = false) {
       box.querySelector("[data-data]").value = "";
       box.querySelector("[data-nome]").value = "";
       campoFeriado.checked = false;
-      campoFeriado.onchange();
-      box.querySelector("[data-folga]").checked = false;
+      campoFolga.checked = false;
+      atualizarHorarioDaData();
       precosData = {};
       cardapioData = null;
       entregaData = null;
       resumoData();
-      status.textContent = "Data adicionada. Salve os horários para aplicar.";
+      status.textContent = "Data adicionada. Salve a programação para aplicar.";
     };
     box.querySelector("form").onsubmit = async (e) => {
       e.preventDefault();
@@ -480,19 +842,18 @@ async function abrirControleLojaUI(programacao = false) {
             serializarOperacao(doc.data()?.excecoes || {}) !==
               serializarOperacao(config.excecoes || {}) ||
             serializarOperacao(doc.data()?.horarios || []) !==
-              serializarOperacao(config.horarios || []) ||
-            serializarOperacao(doc.data()?.feriados || {}) !==
-              serializarOperacao(config.feriados || {})
+              serializarOperacao(config.horarios || [])
           )
             throw Error("A agenda mudou em outra tela. Feche e abra novamente para conferir.");
           t.set(ref, {
             ...(doc.data() || {}),
             horarios,
             excecoes,
-            ...(Object.keys(feriadosAgenda).length ? { feriados: feriadosAgenda } : {}),
           });
         });
         config = (await ref.get()).data() || {};
+        feriadosAgenda = { ...(config.feriados || {}) };
+        atualizarHorarioDaData();
         mostrarEstado();
         mostrarExcecoes();
         status.textContent = "Programação salva.";

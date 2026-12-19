@@ -297,17 +297,12 @@ function montarCheckoutUI() {
     if (dadosPedidoTemporario.tipo === "Entrega") {
       try {
         calcularTaxaEntregaSiteUI(Number(dadosPedidoTemporario.km));
-        const p =
-          typeof pedidoBeneficiosRevisaoUI === "function" ? pedidoBeneficiosRevisaoUI() : {};
         validarMinimoEntregaUI(
           Number(dadosPedidoTemporario.km),
-          Math.max(
-            0,
-            Number(dadosPedidoTemporario.subtotal || 0) +
-              calcularTotalMolhosPagos() -
-              Math.max(0, Number(descontoCupom || 0) - Number(p.descontoCupomTaxa || 0)) -
-              Number(descontoFidelidade || 0),
-          ),
+          Number(dadosPedidoTemporario.subtotal || 0) + calcularTotalMolhosPagos(),
+          typeof configLojaPublicaUI === "undefined"
+            ? undefined
+            : politicaEntregaLojaUI(configLojaPublicaUI),
         );
       } catch (e) {
         if (mostrarAlternativasEntregaUI(e)) return;

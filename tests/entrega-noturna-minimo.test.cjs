@@ -42,10 +42,36 @@ const pedido = (km, qtd = 2) => ({
   );
   assert.equal((await f.servico.conferir({ pedido: pedido(12) })).pedido.adicionalNoturno, false);
   f.registros.set("cuponsDesconto/REDUZ", { ativo: true, tipo: "pedido", modo: "fixo", valor: 1 });
+  const comCupom = await f.servico.conferir({
+    pedido: { ...pedido(12), cupomDescontoCodigo: "REDUZ" },
+  });
+  assert.equal(comCupom.pedido.descontoCupom, 1);
+  const comFidelidade = await f.servico.conferir({
+    pedido: { ...pedido(12), descontoFidelidade: 10 },
+    authorization: "Bearer cliente",
+  });
+  assert.equal(comFidelidade.pedido.descontoFidelidade, 10);
+  const config = f.registros.get("config/loja") || {};
+  config.entregaPadrao = { minimo: { acimaKm: 4, centavos: 10000 } };
+  f.registros.set("config/loja", config);
+  await f.servico.conferir({ pedido: pedido(3.99, 1) });
   await assert.rejects(
-    f.servico.conferir({ pedido: { ...pedido(12), cupomDescontoCodigo: "REDUZ" } }),
-    /50,00/,
+    f.servico.conferir({ pedido: pedido(5, 1) }),
+    /100,00 em itens antes dos descontos, sem contar o frete/,
   );
+  await f.servico.conferir({ pedido: pedido(5, 4) });
+  config.excecoes = {
+    "2026-11-04": {
+      ativo: true,
+      abre: "18:00",
+      fecha: "02:00",
+      entrega: { ativa: true, minimo: { acimaKm: 0, centavos: 3000 } },
+    },
+  };
+  await assert.rejects(f.servico.conferir({ pedido: pedido(2, 1) }), /30,00/);
+  await f.servico.conferir({ pedido: pedido(2, 2) });
+  config.excecoes["2026-11-04"].entrega.minimo = null;
+  await f.servico.conferir({ pedido: pedido(5, 1) });
   const n = fixture({ agora: () => noite });
   const q = (await n.servico.conferir({ pedido: pedido(2.5, 1) })).pedido;
   assert.equal(q.taxaEntrega, 12);
@@ -56,7 +82,7 @@ const pedido = (km, qtd = 2) => ({
   );
   assert.equal([...n.registros.keys()].filter((k) => k.startsWith("pedidos/")).length, 0);
   console.log(
-    "PASS: limites diurno/noturno em Cuiabá, mínimo líquido sem frete, desconto, cotação e bloqueio no servidor sem gravar pedidos.",
+    "PASS: limites diurno/noturno em Cuiabá, mínimo antes do desconto, sem frete, regras padrão e especiais no servidor.",
   );
 })().catch((e) => {
   console.error(e);

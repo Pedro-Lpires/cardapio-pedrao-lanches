@@ -9,3 +9,35 @@
 @import url("../mobile.css?v=20261025-2");
 @import url("../navegacao.css?v=20261102-4");
 @import url("../componentes.css?v=20261217-4");
+
+.pagamento-andamento-ui {
+  width: min(340px, calc(100% - 32px));
+  padding: 20px;
+  text-align: center;
+}
+.pagamento-andamento-ui p {
+  margin: 0;
+}
+.pagamento-andamento-ui:not(.pagamento-registrado-ui)::before {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 0 auto 10px;
+  border: 2px solid #777;
+  border-top-color: #ff3434;
+  border-radius: 50%;
+  content: "";
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pagamento-andamento-ui:not(.pagamento-registrado-ui)::before {
+    animation: girar-pagamento-atendente 0.8s linear infinite;
+  }
+}
+@keyframes girar-pagamento-atendente {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.pagamento-registrado-ui p {
+  color: #a5e9be;
+}

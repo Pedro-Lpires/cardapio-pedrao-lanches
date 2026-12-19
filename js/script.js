@@ -874,10 +874,7 @@ function finalizarPedido() {
         alert(
           foraDaArea
             ? "Seu endereço fica a mais de 15 km e está fora da área de entrega. Você pode enviar o pedido para verificarmos se será possível atender. Se a entrega for aceita, pode haver demora pelo percurso longo."
-            : "Seu endereço fica a mais de 10 km. Pode haver demora na entrega por causa do percurso longo." +
-                (kmDistancia > 11
-                  ? " A compra mínima é R$ 50,00 em produtos, após descontos e sem a taxa de entrega."
-                  : ""),
+            : "Seu endereço fica a mais de 10 km. Pode haver demora na entrega por causa do percurso longo.",
           "entregaDistante",
         );
       exibirRevisao(
@@ -1125,16 +1122,28 @@ function exibirRevisao(
   }
 
   let avisoDistancia = document.getElementById("aviso-entrega-distante-ui");
-  if (tipo === "Entrega" && km > 10) {
+  const avisoMinimo =
+    tipo === "Entrega" && typeof avisoMinimoEntregaUI === "function"
+      ? avisoMinimoEntregaUI(
+          km,
+          typeof configLojaPublicaUI === "undefined"
+            ? null
+            : politicaEntregaLojaUI(configLojaPublicaUI),
+        )
+      : "";
+  if (tipo === "Entrega" && (km > 10 || avisoMinimo)) {
     if (!avisoDistancia) {
       avisoDistancia = document.createElement("p");
       avisoDistancia.id = "aviso-entrega-distante-ui";
       avisoDistancia.setAttribute("role", "note");
       document.getElementById("revisao-pedido").append(avisoDistancia);
     }
-    avisoDistancia.textContent =
-      "O percurso é longo e pode haver demora na entrega." +
-      (km > 11 ? " Compra mínima: R$ 50,00 em produtos, após descontos e sem frete." : "");
+    avisoDistancia.textContent = [
+      km > 10 ? "O percurso é longo e pode haver demora na entrega." : "",
+      avisoMinimo,
+    ]
+      .filter(Boolean)
+      .join(" ");
   } else avisoDistancia?.remove();
 
   let cupomEl = document.getElementById("linha-desconto-cupom");

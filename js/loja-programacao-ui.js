@@ -19,12 +19,15 @@ function montarVisoesAgendaLojaUI(box, datas, escolher) {
   const calendario = box.querySelector("[data-calendario]");
   const botoes = [...box.querySelectorAll("[data-visao-agenda]")];
   const secoes = {
-    semana: box.querySelector("[data-semana]").parentElement,
-    data: box.querySelector("[data-excecoes]").parentElement,
+    semana: box.querySelector("#loja-agenda-semana"),
+    data: box.querySelector("#loja-agenda-data"),
+    feriados: box.querySelector("#loja-agenda-feriados"),
   };
+  const salvar = box.querySelector("[data-salvar-agenda]");
   const abrir = (aba) => {
     visao = aba;
     for (const [nome, secao] of Object.entries(secoes)) secao.hidden = aba !== nome;
+    salvar.hidden = aba !== "data" && aba !== "semana";
     calendario.hidden = !["mes", "ano"].includes(aba);
     for (const botao of botoes)
       botao.setAttribute("aria-pressed", String(botao.dataset.visaoAgenda === aba));
@@ -109,9 +112,9 @@ function editarCardapioDataLojaUI(atual, aplicar) {
   const box = janelaProducaoOperacao("cardapio-noite-loja", "Cardápio da data");
   box.classList.add("controle-loja-ui");
   box.innerHTML = `
-    <fieldset><legend>Itens disponíveis</legend>
-      <label class="loja-check"><input type="radio" name="cardapio-data" value="todos"> Cardápio completo</label>
-      <label class="loja-check"><input type="radio" name="cardapio-data" value="alguns"> Só itens selecionados</label>
+    <fieldset><legend>Itens disponíveis ${botaoAjudaAgendaLojaUI("cardapio")}</legend>
+      <label class="loja-check"><input type="radio" name="cardapio-data" value="todos"><span>Cardápio completo</span></label>
+      <label class="loja-check"><input type="radio" name="cardapio-data" value="alguns"><span>Só itens selecionados</span></label>
       <div data-seletor hidden>
         <label>Buscar item<input type="search" placeholder="Nome do lanche, combo ou bebida"></label>
         <div class="loja-cardapio-lista" data-itens></div>
@@ -125,6 +128,7 @@ function editarCardapioDataLojaUI(atual, aplicar) {
   const busca = box.querySelector('[type="search"]');
   const feedback = box.querySelector("[data-feedback]");
   const marcados = new Set(atual || []);
+  prepararAjudasAgendaLojaUI(box);
   let catalogo;
   alguns.checked = Array.isArray(atual);
   box.querySelector('[value="todos"]').checked = !alguns.checked;
@@ -207,30 +211,80 @@ function lerFaixasEntregaUI(area) {
     ]),
   );
 }
+function camposMinimoEntregaAgendaUI(atual, padrao, especial = false) {
+  const valor = atual || padrao || tabelaPadraoEntregaUI().minimo;
+  const modo = atual === undefined ? "padrao" : atual ? "proprio" : "nenhum";
+  return `<fieldset data-compra-minima><legend>Compra mínima ${botaoAjudaAgendaLojaUI("compra")}</legend>
+    ${
+      especial
+        ? `<label>Regra desta data<select data-regra-minimo>
+          <option value="padrao" ${modo === "padrao" ? "selected" : ""}>Usar a regra padrão</option>
+          <option value="proprio" ${modo === "proprio" ? "selected" : ""}>Definir compra mínima</option>
+          <option value="nenhum" ${modo === "nenhum" ? "selected" : ""}>Sem compra mínima</option>
+        </select></label>`
+        : `<label class="loja-check"><input type="checkbox" data-regra-minimo ${atual !== null ? "checked" : ""}> Exigir compra mínima</label>`
+    }
+    <div class="loja-par-campos" data-valores-minimo>
+      <label>Valor mínimo (R$)<input data-minimo-valor type="number" min="0.01" max="100000" step="0.01" inputmode="decimal" value="${valor.centavos / 100}"></label>
+      <label>Acima de (km)<input data-minimo-km type="number" min="0" max="200" step="0.01" inputmode="decimal" value="${valor.acimaKm}"></label>
+    </div>
+  </fieldset>`;
+}
+
+function configurarMinimoEntregaAgendaUI(box) {
+  const escolha = box.querySelector("[data-regra-minimo]");
+  const campos = box.querySelector("[data-valores-minimo]");
+  const valor = box.querySelector("[data-minimo-valor]");
+  const km = box.querySelector("[data-minimo-km]");
+  const obterModo = () =>
+    escolha.type === "checkbox" ? (escolha.checked ? "proprio" : "nenhum") : escolha.value;
+  const atualizar = (ativa = true) => {
+    const mostrar = ativa && obterModo() === "proprio";
+    campos.hidden = !mostrar;
+    for (const campo of [valor, km]) {
+      campo.disabled = !mostrar;
+      campo.required = mostrar;
+    }
+  };
+  escolha.onchange = () => atualizar();
+  atualizar();
+  return {
+    atualizar,
+    ler() {
+      const modo = obterModo();
+      if (modo === "padrao") return undefined;
+      if (modo === "nenhum") return null;
+      return { acimaKm: km.valueAsNumber, centavos: Math.round(valor.valueAsNumber * 100) };
+    },
+  };
+}
+
 function editarEntregaDataLojaUI(atual, base, aplicar) {
   const box = janelaProducaoOperacao("entrega-noite-loja", "Entrega da data");
   box.classList.add("controle-loja-ui");
   const padrao = tabelaPadraoEntregaUI();
   const faixasPadrao = base?.dia?.faixas || padrao.dia.faixas;
   box.innerHTML = `<form>
-    <label class="loja-check"><input type="checkbox" data-ativa> Ter entrega nesta noite</label>
+    <div class="loja-linha-ajuda"><label class="loja-check"><input type="checkbox" data-ativa> Ter entrega nesta noite</label>${botaoAjudaAgendaLojaUI("entrega")}</div>
     <div class="loja-entrega-config" data-config>
-      <fieldset><legend>Distância</legend>
+      <fieldset><legend>Distância ${botaoAjudaAgendaLojaUI("alcance")}</legend>
         <label>Alcance<select data-alcance><option value="padrao">Padrão da loja</option><option value="limite">Definir limite da data</option></select></label>
         <label data-limite-linha hidden>Até quantos km<input type="number" data-limite min="1" max="30" step="1" value="4"></label>
       </fieldset>
-      <fieldset><legend>Preços</legend>
+      <fieldset><legend>Preço do frete ${botaoAjudaAgendaLojaUI("frete")}</legend>
         <label>Como cobrar<select data-modo><option value="padrao">Tabela padrão</option><option value="acrescimo">Mesmo acréscimo em todas as faixas</option><option value="faixas">Valores fixos por faixa</option></select></label>
         <label data-mais hidden>Acréscimo por entrega (R$)<input type="number" data-valor min="0" max="1000" step="0.01"></label>
         <div data-fixas hidden><div data-faixas></div>
           <label data-excedente hidden>Valor por km acima da última faixa (R$)<input type="number" data-por-km min="0" max="1000" step="0.01"></label>
-          <p>Os valores fixos valem a noite inteira, inclusive após as 23h.</p>
         </div>
       </fieldset>
+      ${camposMinimoEntregaAgendaUI(atual?.minimo, base?.minimo ?? padrao.minimo, true)}
     </div>
     <button type="submit">Aplicar entrega</button>
   </form>`;
   const campo = (chave) => box.querySelector("[data-" + chave + "]");
+  prepararAjudasAgendaLojaUI(box);
+  const minimo = configurarMinimoEntregaAgendaUI(box);
   const ativa = campo("ativa"),
     modo = campo("modo"),
     alcance = campo("alcance"),
@@ -253,6 +307,7 @@ function editarEntregaDataLojaUI(atual, base, aplicar) {
     const maximo = limitado ? Math.min(30, Math.max(1, Number(limite.value) || 1)) : 10;
     const limites = maximo === 1 ? [1] : Array.from({ length: maximo - 1 }, (_, i) => i + 2);
     campo("config").hidden = !ativa.checked;
+    minimo.atualizar(ativa.checked);
     campo("limite-linha").hidden = !limitado;
     limite.required = ativa.checked && limitado;
     campo("mais").hidden = modo.value !== "acrescimo";
@@ -269,6 +324,8 @@ function editarEntregaDataLojaUI(atual, base, aplicar) {
     if (!ativa.checked) aplicar({ ativa: false });
     else {
       const regra = { ativa: true, modo: modo.value };
+      const compraMinima = minimo.ler();
+      if (compraMinima !== undefined) regra.minimo = compraMinima;
       if (alcance.value === "limite") regra.limiteKm = Number(limite.value);
       if (modo.value === "acrescimo")
         regra.centavos = Math.round(Number(campo("valor").value) * 100);
@@ -296,23 +353,25 @@ async function abrirTabelaEntregaFinanceiroUI() {
     const dia = { ...padrao.dia, ...atual?.dia };
     const noite = { ...padrao.noite, ...atual?.noite };
     box.innerHTML = `<form>
-      <fieldset><legend>Das 6h às 23h</legend>
+      <fieldset><legend>Das 6h às 23h ${botaoAjudaAgendaLojaUI("freteDia")}</legend>
         <div data-dia>${camposFaixasEntregaUI([2, 3, 4, 5, 6, 7, 8, 9, 10], dia.faixas)}</div>
         <label class="loja-check"><input data-cortar-dia type="checkbox" ${dia.limiteKm === 10 ? "checked" : ""}> Limitar entregas a 10 km</label>
         <div data-longa>
           <label>Valor por km acima de 10 km (R$)<input type="number" data-por-km min="0" max="1000" step="0.01" value="${dia.porKm / 100}" required></label>
-          <p>Para 12 km com tarifa de R$ 2/km, o frete custa R$ 24,00 antes de acréscimos.</p>
         </div>
         <label>Acréscimo em fim de semana ou feriado (R$)<input type="number" data-fim-semana min="0" max="1000" step="0.01" value="${(atual?.fimSemana ?? padrao.fimSemana) / 100}" required></label>
       </fieldset>
-      <fieldset><legend>Das 23h às 6h</legend>
+      <fieldset><legend>Das 23h às 6h ${botaoAjudaAgendaLojaUI("freteNoite")}</legend>
         <label>Limite noturno (km)<input type="number" data-limite min="1" max="30" step="1" value="${noite.limiteKm}" required></label>
         <div data-noite></div>
       </fieldset>
+      ${camposMinimoEntregaAgendaUI(atual?.minimo === undefined ? padrao.minimo : atual.minimo, padrao.minimo)}
       <button type="submit">Salvar tabela padrão</button>
       <p data-status role="status"></p>
     </form>`;
     const campo = (chave) => box.querySelector("[data-" + chave + "]");
+    prepararAjudasAgendaLojaUI(box);
+    const minimo = configurarMinimoEntregaAgendaUI(box);
     const faixas = { ...noite.faixas };
     const render = () => {
       const max = campo("limite").valueAsNumber;
@@ -349,6 +408,7 @@ async function abrirTabelaEntregaFinanceiroUI() {
           limiteKm: campo("limite").valueAsNumber,
         },
         fimSemana: ler("fim-semana"),
+        minimo: minimo.ler(),
       };
       botao.disabled = true;
       try {

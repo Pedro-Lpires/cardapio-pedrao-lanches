@@ -496,12 +496,15 @@ function calcularDescontoCupomAtendente(cupom, valorBase, itens) {
   };
 }
 
-async function buscarCuponsElegiveisAtendente(valorBase, itens, clienteId = null) {
+async function buscarCuponsElegiveisAtendente(valorBase, itens, clienteId = null, cupomId = null) {
   const valor = Number(valorBase || 0);
 
-  const snap = await db.collection("cuponsDesconto").where("ativo", "==", true).get();
+  const colecao = db.collection("cuponsDesconto");
+  const docs = cupomId
+    ? [await colecao.doc(cupomId).get()].filter((doc) => doc.exists && doc.data().ativo === true)
+    : (await colecao.where("ativo", "==", true).get()).docs;
 
-  const temCupomRank = (snap.docs || []).some((doc) => doc.data().rankRegra);
+  const temCupomRank = docs.some((doc) => doc.data().rankRegra);
   if (temCupomRank && clienteId && typeof sincronizarRankMensalClienteUI === "function")
     await sincronizarRankMensalClienteUI(clienteId);
   const clienteDoc =
@@ -509,7 +512,7 @@ async function buscarCuponsElegiveisAtendente(valorBase, itens, clienteId = null
   const clienteRank = clienteDoc?.exists ? clienteDoc.data() : null;
   const cupons = [];
 
-  snap.forEach((doc) => {
+  docs.forEach((doc) => {
     let cupom = {
       id: doc.id,
 
@@ -5843,7 +5846,8 @@ ${
             onclick="
                 confirmarPagamentoTudoJunto(
                     '${comandaId}',
-                    ${total}
+                    ${total},
+                    this
                 )
             "
         >
@@ -5890,7 +5894,49 @@ function atualizarResumoPagamentoMisto(total) {
   resumo.dataset.total = String(total);
   resumo.innerHTML = htmlResumoPagamentoMistoUI(informado, restante);
 }
-async function confirmarPagamentoTudoJunto(comandaId, total) {
+const pagamentosAtendenteEmAndamento = new Set();
+
+async function registrarPagamentoComFeedbackAtendenteUI(comandaId, botao, registrar) {
+  if (pagamentosAtendenteEmAndamento.has(comandaId)) return;
+  pagamentosAtendenteEmAndamento.add(comandaId);
+  if (botao) botao.disabled = true;
+  let progresso;
+  let registrado = false;
+  try {
+    if (!(await confirmarOperacao("Pagamento realmente confirmado?"))) return;
+    progresso = document.createElement("dialog");
+    progresso.className = "ui-caixa ui-aviso-operacao pagamento-andamento-ui";
+    progresso.setAttribute("aria-label", "Registro do pagamento");
+    progresso.innerHTML = '<p role="status" aria-live="polite">Registrando pagamento…</p>';
+    progresso.addEventListener("cancel", (evento) => evento.preventDefault());
+    document.body.append(progresso);
+    progresso.showModal();
+
+    await registrar(() => {
+      registrado = true;
+      progresso.classList.add("pagamento-registrado-ui");
+      progresso.querySelector('[role="status"]').textContent =
+        "✓ Pagamento registrado. Atualizando a tela…";
+    });
+  } catch (erro) {
+    progresso?.close();
+    if (registrado) {
+      fecharPainelPagamento();
+      avisoOperacao("Pagamento registrado. Reabra a mesa ou a comanda para atualizar a tela.");
+    } else {
+      avisoOperacao(
+        erro.message ||
+          "Não foi possível confirmar o pagamento. Confira o saldo antes de tentar novamente.",
+      );
+    }
+  } finally {
+    progresso?.remove();
+    pagamentosAtendenteEmAndamento.delete(comandaId);
+    if (botao && !registrado) botao.disabled = false;
+  }
+}
+
+async function confirmarPagamentoTudoJunto(comandaId, total, botao) {
   const areaMisto = document.getElementById("area-pagamento-misto");
 
   const usandoMisto =
@@ -5965,10 +6011,17 @@ async function confirmarPagamentoTudoJunto(comandaId, total) {
   // CONFIRMAÇÃO MANUAL
   // =========================
 
-  const confirmar = await confirmarOperacao("Pagamento realmente confirmado?");
+  return registrarPagamentoComFeedbackAtendenteUI(comandaId, botao, (marcarRegistrado) =>
+    registrarPagamentoTudoJuntoAtendente(comandaId, total, pagamentos, marcarRegistrado),
+  );
+}
 
-  if (!confirmar) return;
-
+async function registrarPagamentoTudoJuntoAtendente(
+  comandaId,
+  total,
+  pagamentos,
+  marcarRegistrado,
+) {
   // =========================
   // BUSCAR COMANDA
   // =========================
@@ -5977,7 +6030,7 @@ async function confirmarPagamentoTudoJunto(comandaId, total) {
 
   const docComanda = await refComanda.get();
 
-  if (!docComanda.exists) return;
+  if (!docComanda.exists) throw Error("Comanda não encontrada.");
 
   const comanda = docComanda.data();
   if ((comanda.pagamentos || []).some((p) => p.id && p.valorQuitado != null)) {
@@ -6008,19 +6061,14 @@ async function confirmarPagamentoTudoJunto(comandaId, total) {
   let descontoCupom = 0;
 
   if (cupomPagamentoAtendenteAtual?.id) {
-    // Busca novamente os cupons válidos
-    // para impedir usar cupom que foi
-    // desativado ou deixou de ser válido.
-
-    const cuponsElegiveisAgora = await buscarCuponsElegiveisAtendente(
+    const [cupomAtual] = await buscarCuponsElegiveisAtendente(
       valorOriginal,
-
       comanda.itens || [],
       comanda.clienteId || null,
+      cupomPagamentoAtendenteAtual.id,
     );
 
-    cupomAplicado =
-      cuponsElegiveisAgora.find((cupom) => cupom.id === cupomPagamentoAtendenteAtual.id) || null;
+    cupomAplicado = cupomAtual || null;
 
     if (!cupomAplicado) {
       cupomPagamentoAtendenteAtual = null;
@@ -6092,6 +6140,7 @@ async function confirmarPagamentoTudoJunto(comandaId, total) {
     cupomAplicado?.id || null,
     comanda.clienteId || null,
     refComanda,
+    comanda,
   );
 
   const agora = Date.now();
@@ -6245,12 +6294,8 @@ async function confirmarPagamentoTudoJunto(comandaId, total) {
   // SALVAR TUDO JUNTO
   // =========================
 
-  try {
-    await batch.commit();
-  } catch (erro) {
-    avisoOperacao(erro.message || "Não foi possível registrar o pagamento.");
-    return;
-  }
+  await batch.commit();
+  marcarRegistrado();
 
   // =========================
   // LIMPAR CUPOM DO PAGAMENTO
@@ -6263,8 +6308,6 @@ async function confirmarPagamentoTudoJunto(comandaId, total) {
   // =========================
   // LIBERAR MESA
   // =========================
-  await liberarMesaSemComandasAbertasOperacao(comanda.mesaId || mesaAbertaAtual, comanda.mesa);
-
   // =========================
   // LIMPAR ESTADOS
   // =========================
@@ -6277,9 +6320,18 @@ async function confirmarPagamentoTudoJunto(comandaId, total) {
 
   comandaAbertaAtual = null;
 
-  await areaConsumoLocalRecarregar();
+  await atualizarMesaAposPagamentoAtendenteUI(comanda);
+}
 
-  await abrirMesaAtendente(mesaAbertaAtual);
+async function atualizarMesaAposPagamentoAtendenteUI(comanda) {
+  const mesaId = comanda.mesaId || mesaAbertaAtual;
+  if (!mesaId) {
+    fecharPainelPagamento();
+    await abrirComandasAbertas();
+    return;
+  }
+  await liberarMesaSemComandasAbertasOperacao(mesaId, comanda.mesa);
+  await Promise.all([areaConsumoLocalRecarregar(), abrirMesaAtendente(mesaId)]);
 }
 async function abrirPagamentoSeparado(comandaId) {
   modoPagamentoSeparado = "itens";
@@ -7485,7 +7537,8 @@ ${htmlCliente}
             onclick="
                 confirmarPagamentoSeparado(
                     '${comandaId}',
-                    ${total}
+                    ${total},
+                    this
                 )
             "
         >
@@ -7692,7 +7745,7 @@ async function registrarHistoricoPagamentoCliente(clienteId, dados) {
   });
 }
 
-async function confirmarPagamentoSeparado(comandaId, total) {
+async function confirmarPagamentoSeparado(comandaId, total, botao) {
   const areaMisto = document.getElementById("area-pagamento-misto-separado");
 
   const usandoMisto =
@@ -7769,12 +7822,12 @@ async function confirmarPagamentoSeparado(comandaId, total) {
   // CONFIRMAÇÃO MANUAL
   // =========================
 
-  const confirmar = await confirmarOperacao("Pagamento realmente confirmado?");
+  return registrarPagamentoComFeedbackAtendenteUI(comandaId, botao, (marcarRegistrado) =>
+    registrarPagamentoSeparadoAtendente(comandaId, total, pagamentos, marcarRegistrado),
+  );
+}
 
-  if (!confirmar) {
-    return;
-  }
-
+async function registrarPagamentoSeparadoAtendente(comandaId, total, pagamentos, marcarRegistrado) {
   // =========================
   // BUSCAR COMANDA
   // =========================
@@ -8050,26 +8103,14 @@ async function confirmarPagamentoSeparado(comandaId, total) {
     dadosAtualizacao.pagamentoParcial = false;
   }
 
-  try {
-    await salvarPagamentoSeparadoAtomico(
-      refComanda,
-      comanda,
-      novoPagamento,
-      dadosAtualizacao,
-      itensPagamentoSeparadoAtual,
-    );
-  } catch (erro) {
-    avisoOperacao(erro.message || "Não foi possível salvar o pagamento. Tente novamente.");
-    return;
-  }
-
-  // =========================
-  // SE PAGOU TUDO
-  // VERIFICAR A MESA
-  // =========================
-
-  if (totalmentePaga)
-    await liberarMesaSemComandasAbertasOperacao(comanda.mesaId || mesaAbertaAtual, comanda.mesa);
+  await salvarPagamentoSeparadoAtomico(
+    refComanda,
+    comanda,
+    novoPagamento,
+    dadosAtualizacao,
+    itensPagamentoSeparadoAtual,
+  );
+  marcarRegistrado();
 
   // =========================
   // LIMPAR ESTADOS
@@ -8086,12 +8127,6 @@ async function confirmarPagamentoSeparado(comandaId, total) {
   cupomPagamentoSeparadoAtual = null;
 
   // =========================
-  // ATUALIZAR MESAS
-  // =========================
-
-  await areaConsumoLocalRecarregar();
-
-  // =========================
   // SE TERMINOU
   // =========================
 
@@ -8104,7 +8139,7 @@ async function confirmarPagamentoSeparado(comandaId, total) {
 
     comandaAbertaAtual = null;
 
-    await abrirMesaAtendente(mesaAbertaAtual);
+    await atualizarMesaAposPagamentoAtendenteUI(comanda);
 
     return;
   }

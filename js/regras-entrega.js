@@ -17,6 +17,7 @@ function tabelaPadraoEntregaUI() {
     },
     noite: { faixas: { 2: 1000, 3: 1200, 4: 1500 }, limiteKm: 4 },
     fimSemana: 100,
+    minimo: { acimaKm: 11, centavos: 5000 },
   };
 }
 function valorFaixaEntregaUI(km, faixas) {
@@ -98,11 +99,39 @@ function taxaEntregaRegraUI(km, em = Date.now(), ajuste = null) {
     taxa += ajuste?.padrao?.fimSemana ?? padrao.fimSemana;
   return Math.max(0, taxa) / 100;
 }
-function validarMinimoEntregaUI(km, valorProdutos) {
-  if (km > 11 && Math.round(Number(valorProdutos || 0) * 100) < 5000)
-    throw Error(
-      "Para entregas acima de 11 km, a compra mínima é R$ 50,00 em produtos, após descontos e sem a taxa de entrega. O percurso é longo e pode haver demora.",
-    );
+function minimoEntregaAplicavelUI(km, ajuste) {
+  const regra =
+    ajuste?.especial?.minimo !== undefined
+      ? ajuste.especial.minimo
+      : ajuste?.padrao?.minimo !== undefined
+        ? ajuste.padrao.minimo
+        : tabelaPadraoEntregaUI().minimo;
+  if (
+    !Number.isSafeInteger(regra?.centavos) ||
+    regra.centavos <= 0 ||
+    !Number.isFinite(regra.acimaKm) ||
+    regra.acimaKm < 0 ||
+    (regra.acimaKm !== 0 && km <= regra.acimaKm)
+  )
+    return null;
+  return regra;
+}
+function avisoMinimoEntregaUI(km, ajuste) {
+  const regra = minimoEntregaAplicavelUI(km, ajuste);
+  if (!regra) return "";
+  const valor = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })
+    .format(regra.centavos / 100)
+    .replace(/\s/g, " ");
+  const faixa =
+    regra.acimaKm === 0
+      ? "Para entrega"
+      : `Para entregas acima de ${regra.acimaKm.toLocaleString("pt-BR")} km`;
+  return `${faixa}, a compra mínima é ${valor} em itens antes dos descontos, sem contar o frete.`;
+}
+function validarMinimoEntregaUI(km, valorProdutos, ajuste) {
+  const regra = minimoEntregaAplicavelUI(km, ajuste);
+  if (regra && Math.round(Number(valorProdutos || 0) * 100) < regra.centavos)
+    throw Error(avisoMinimoEntregaUI(km, ajuste));
 }
 if (typeof module !== "undefined" && module.exports)
   module.exports = {
@@ -110,5 +139,7 @@ if (typeof module !== "undefined" && module.exports)
     tabelaPadraoEntregaUI,
     conferirAlcanceEntregaUI,
     taxaEntregaRegraUI,
+    minimoEntregaAplicavelUI,
+    avisoMinimoEntregaUI,
     validarMinimoEntregaUI,
   };

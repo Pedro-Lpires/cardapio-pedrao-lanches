@@ -367,8 +367,8 @@ async function salvarPedidoComCupomOperacao(ref, pedido) {
     beneficio.salvar();
   });
 }
-function lotePagamentoCupomOperacao(codigo, clienteId, comandaRef) {
-  if (!codigo && typeof prepararRankMensalUI !== "function") return db.batch();
+function lotePagamentoCupomOperacao(codigo, clienteId, comandaRef, comandaConferida) {
+  if (!comandaConferida && !codigo && typeof prepararRankMensalUI !== "function") return db.batch();
   const escritas = [];
   const lote = {
     set: (r, d) => escritas.push(["set", r, d]),
@@ -382,6 +382,20 @@ function lotePagamentoCupomOperacao(codigo, clienteId, comandaRef) {
         throw Error("Esta comanda já foi encerrada.");
       if (atual.data().pagamentoAntecipado)
         throw Error("Abra a comanda novamente para conferir o pagamento online.");
+      if (comandaConferida) {
+        const dados = atual.data();
+        if (
+          serializarOperacao(dados.pagamentos || []) !==
+          serializarOperacao(comandaConferida.pagamentos || [])
+        )
+          throw Error("Outro pagamento foi registrado. Reabra a comanda para conferir o saldo.");
+        if (
+          (dados.clienteId || null) !== (comandaConferida.clienteId || null) ||
+          centavosOperacao(dados.valorTotal) !== centavosOperacao(comandaConferida.valorTotal) ||
+          serializarOperacao(dados.itens || []) !== serializarOperacao(comandaConferida.itens || [])
+        )
+          throw Error("A comanda mudou. Reabra o pagamento para conferir.");
+      }
       const patchCupom =
         escritas.find(([modo, ref]) => modo === "update" && ref.path === comandaRef.path)?.[2] ||
         {};

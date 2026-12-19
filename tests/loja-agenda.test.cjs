@@ -38,6 +38,11 @@ const madrugadaNatal = Date.parse("2026-12-26T03:59:00-04:00");
 const fimNatal = Date.parse("2026-12-26T04:00:00-04:00");
 assert.equal(noiteLojaUI(turnoEspecial, madrugadaNatal).dia, "2026-12-25");
 assert.equal(estadoCanalLojaUI(turnoEspecial, "site", fimNatal).aberta, false);
+const folga = { excecoes: { "2026-12-01": { ativo: false } } };
+assert.equal(noiteLojaUI(folga, Date.parse("2026-12-01T00:30:00-04:00")).dia, "2026-11-30");
+assert.equal(noiteLojaUI(folga, Date.parse("2026-12-01T18:30:00-04:00")), null);
+assert.equal(noiteLojaUI(folga, Date.parse("2026-12-02T00:30:00-04:00")), null);
+assert.equal(noiteLojaUI(folga, Date.parse("2026-12-02T18:30:00-04:00")).dia, "2026-12-02");
 const pNatal = precosNoiteLojaUI(turnoEspecial, madrugadaNatal);
 const produtoNatal = { id: "lanche", categoria: "lanches", preco: 25, precoIndustrial: 18 };
 assert.deepEqual(precificarProdutoLojaUI(produtoNatal, pNatal.produtos), {
@@ -124,6 +129,7 @@ class Elemento {
   remove() {
     this.removido = true;
   }
+  addEventListener() {}
   focus() {}
 }
 let box,
@@ -136,20 +142,31 @@ function criarBox() {
   const acoes = ["alternar", "site", "programado"].map((acao) =>
     Object.assign(new Elemento(), { dataset: { acao } }),
   );
+  const janela = {
+    fechou: false,
+    close() {
+      this.fechou = true;
+    },
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  b.closest = () => janela;
   b.querySelector = (seletor) => {
     if (seletor === '[data-acao="alternar"]') return acoes[0].removido ? null : acoes[0];
     if (!campos.has(seletor)) campos.set(seletor, new Elemento());
     return campos.get(seletor);
   };
   b.querySelectorAll = (seletor) =>
-    seletor === "[data-acao]" || seletor === "button"
-      ? acoes
-      : Array.from({ length: 7 }, () => ({
-          querySelector: (s) =>
-            s === "[data-ativo]"
-              ? { checked: true }
-              : { value: s === "[data-abre]" ? "18:00" : "01:00" },
-        }));
+    seletor === "[data-hora-agenda]"
+      ? []
+      : seletor === "[data-acao]" || seletor === "button"
+        ? acoes
+        : Array.from({ length: 7 }, () => ({
+            querySelector: (s) =>
+              s === "[data-ativo]"
+                ? { checked: true }
+                : { value: s === "[data-abre]" ? "18:00" : "01:00" },
+          }));
   return b;
 }
 const ref = {
@@ -189,6 +206,44 @@ async function testar() {
   ctx.financeiroLiberado = true;
   await ctx.abrirAgendaLojaFinanceiroUI();
   assert.ok(!box.querySelector("form").removido);
+  const agendaSemPadrao = box;
+  assert.match(box.querySelector("[data-resumo-feriados]").textContent, /ainda não definido/);
+  box.querySelector("[data-data]").value = "2026-12-26";
+  box.querySelector("[data-nome]").value = "Feriado teste";
+  box.querySelector("[data-feriado]").checked = true;
+  box.querySelector("[data-feriado]").onchange();
+  const herdar = box.querySelector("[data-herdar-horario]");
+  herdar.checked = true;
+  herdar.onchange();
+  box.querySelector("[data-adicionar]").onclick();
+  assert.match(box.querySelector("[data-status]").textContent, /Defina o horário padrão/);
+  box.querySelector("[data-feriados-data]").onclick();
+  assert.match(box.innerHTML, /Salvar horário padrão/);
+  const formPadrao = box.querySelector("form");
+  formPadrao.querySelector = (seletor) => ({
+    value: seletor === "[data-inicio]" ? "20:00" : "04:00",
+  });
+  await formPadrao.onsubmit({ preventDefault() {} });
+  assert.equal(box.closest("dialog").fechou, true);
+  assert.deepEqual(dados.feriados.horario, { ativo: true, abre: "20:00", fecha: "04:00" });
+  assert.equal(dados.excecoes, undefined, "Salvar padrão não adiciona a data que está em edição");
+  assert.match(
+    agendaSemPadrao.querySelector("[data-resumo-herdado]").textContent,
+    /20:00 às 04:00 do dia seguinte/,
+  );
+  agendaSemPadrao.querySelector("[data-adicionar]").onclick();
+  const editarPrecos = ctx.editarPrecosNoiteLojaUI;
+  ctx.editarPrecosNoiteLojaUI = (_precos, salvar) => salvar({ entrega: { centavos: 200 } });
+  await agendaSemPadrao.querySelector("[data-precos-feriados]").onclick();
+  ctx.editarPrecosNoiteLojaUI = editarPrecos;
+  assert.equal(dados.feriados.precos.entrega.centavos, 200);
+  assert.equal(dados.feriados.horario.fecha, "04:00");
+  assert.equal(dados.excecoes, undefined, "Salvar frete de feriado não publica datas em rascunho");
+  await agendaSemPadrao.querySelector("form").onsubmit({ preventDefault() {} });
+  assert.equal(dados.excecoes["2026-12-26"].herdarHorario, true);
+  assert.equal(noiteLojaUI(dados, Date.parse("2026-12-27T03:59:00-04:00")).dia, "2026-12-26");
+  dados = { ...dados, excecoes: undefined };
+  await ctx.abrirAgendaLojaFinanceiroUI();
   for (const [data, nome, fim] of [
     ["2026-12-25", "Natal", "04:00"],
     ["2026-12-31", "Ano-Novo", "06:00"],
@@ -197,6 +252,12 @@ async function testar() {
     box.querySelector("[data-nome]").value = nome;
     box.querySelector("fieldset:last-of-type [data-abre]").value = "18:00";
     box.querySelector("fieldset:last-of-type [data-fecha]").value = fim;
+    if (nome === "Natal") {
+      const feriado = box.querySelector("[data-feriado]");
+      feriado.checked = true;
+      feriado.onchange();
+      assert.equal(box.querySelector("[data-herdar-horario]").checked, false);
+    }
     box.querySelector("[data-adicionar]").onclick();
   }
   assert.match(textos(box.querySelector("[data-excecoes]")), /Natal/);
@@ -206,6 +267,8 @@ async function testar() {
   await box.querySelector("form").onsubmit({ preventDefault() {} });
   assert.equal(Object.keys(dados.excecoes).length, 2);
   assert.equal(dados.excecoes["2026-12-25"].fecha, "04:00");
+  assert.equal(dados.excecoes["2026-12-25"].herdarHorario, undefined);
+  assert.equal(noiteLojaUI(dados, madrugadaNatal).dia, "2026-12-25");
   assert.equal(dados.excecoes["2026-12-31"].fecha, "06:00");
   assert.match(textos(box.querySelector("[data-excecoes]")), /✓ Programada/);
   assert.match(textos(box.querySelector("[data-excecoes]")), /26\/12\/2026/);

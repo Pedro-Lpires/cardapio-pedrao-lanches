@@ -380,6 +380,7 @@ function criarServicoPedidoPublico({
         localizacao = "",
         endereco = "";
       if (entrada.tipo === "Entrega") {
+        const entrega = politicaEntregaLojaUI(loja.data() || {}, em);
         const ponto = pontoEntrega(entrada);
         const mesmoDestino =
           existente?.localizacao &&
@@ -394,7 +395,12 @@ function criarServicoPedidoPublico({
             : distanciaPedido(ponto);
         taxa = mesmoDestino
           ? centavos(existente.taxaEntrega)
-          : centavos(taxaEntregaSegura(km, em, politicaEntregaLojaUI(loja.data() || {}, em)));
+          : centavos(taxaEntregaSegura(km, em, entrega));
+        try {
+          validarMinimoEntregaUI(km, (base + molhos) / 100, entrega);
+        } catch (e) {
+          throw new ErroRecuperacao(400, e.message);
+        }
         const destino = new URL("/localizacao.html", site);
         destino.searchParams.set("p", ponto.latitude + "," + ponto.longitude);
         localizacao = destino.href;
@@ -456,16 +462,6 @@ function criarServicoPedidoPublico({
         throw new ErroRecuperacao(409, "Seu bônus mudou. Confira o pedido novamente.");
       const cfgDoc = await t.get(db.collection("config").doc("beneficios")),
         config = configurarBeneficiosEntregaUI(cfgDoc.exists ? cfgDoc.data() : {});
-      if (entrada.tipo === "Entrega") {
-        try {
-          validarMinimoEntregaUI(
-            km,
-            (base + molhos - descontoCupom + descontoCupomTaxa - descontoFidelidade) / 100,
-          );
-        } catch (e) {
-          throw new ErroRecuperacao(400, e.message);
-        }
-      }
       const parcial = {
         tipo: entrada.tipo,
         clienteId: pessoa?.clienteId || null,

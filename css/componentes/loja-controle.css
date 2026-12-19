@@ -31,6 +31,9 @@
   gap: 14px;
 }
 .controle-loja-ui [hidden] {
+  display: none !important;
+}
+.controle-loja-ui [role="status"]:empty {
   display: none;
 }
 .controle-loja-ui legend {
@@ -52,16 +55,30 @@
   display: grid;
   gap: 7px;
   margin: 12px 0;
+  min-width: 0;
+  overflow-wrap: normal;
+  word-break: normal;
 }
-.controle-loja-ui .loja-horas {
+.controle-loja-ui .loja-horas,
+.controle-loja-ui .loja-par-campos {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.controle-loja-ui input:not([type="checkbox"]) {
+.controle-loja-ui .loja-horas[data-horas-data] {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 8px;
+}
+.controle-loja-ui .loja-horas[data-horas-data] .loja-ajuda {
+  margin-bottom: 12px;
+}
+.controle-loja-ui input:not([type="checkbox"]):not([type="radio"]),
+.controle-loja-ui select {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
+  min-height: 44px;
   padding: 10px;
   margin: 0;
   background: #191919;
@@ -71,16 +88,74 @@
   font-size: 16px;
 }
 .controle-loja-ui label.loja-check {
-  display: flex;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
+  margin: 0;
+  min-height: 44px;
+  text-align: left;
 }
-.controle-loja-ui input[type="checkbox"] {
+.controle-loja-ui input[type="checkbox"],
+.controle-loja-ui input[type="radio"] {
   width: 18px;
   height: 18px;
   margin: 0;
-  flex: none;
+  padding: 0;
   accent-color: #ed0017;
+}
+.controle-loja-ui .loja-titulo-ajuda,
+.controle-loja-ui .loja-linha-ajuda {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.controle-loja-ui .loja-ajuda {
+  display: inline-grid;
+  place-content: center;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border: 1px solid #6b6b6b;
+  border-radius: 50%;
+  background: #282828;
+  color: #fff;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.controle-loja-ui legend .loja-ajuda {
+  margin-inline-start: 4px;
+}
+.controle-loja-ui .loja-secundario {
+  border: 1px solid #666;
+  background: #292929;
+}
+.controle-loja-ui .loja-ajuste-registro {
+  padding: 12px;
+  border: 1px solid #555;
+  border-radius: 8px;
+}
+.controle-loja-ui .loja-ajuste-registro + .loja-ajuste-registro {
+  margin-top: 8px;
+}
+.controle-loja-ui .loja-ajuste-registro .loja-agenda-acoes {
+  margin-top: 10px;
+}
+.controle-loja-ui .loja-par-campos + .loja-linha-ajuda,
+.controle-loja-ui .loja-visoes {
+  margin-top: 4px;
+}
+.controle-loja-ui .loja-visoes-calendario {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: -6px;
+}
+.admin-body .ui-modulo:not([open]) > summary {
+  padding-inline-end: 16px;
+}
+.admin-body .ui-modulo > summary {
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .controle-loja-ui .loja-excecao {
   display: flex;
@@ -132,8 +207,50 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-.loja-entrega-config {
+.loja-entrega-config,
+.loja-config-data,
+.controle-loja-ui .loja-acoes-empilhadas {
   grid-template-columns: 1fr;
+}
+.controle-loja-ui .loja-config-data {
+  margin-top: 8px;
+}
+.controle-loja-ui .loja-opcoes-data {
+  margin-top: 12px;
+}
+.controle-loja-ui .loja-padrao-feriados,
+.controle-loja-ui .loja-horario-herdado {
+  display: grid;
+  gap: 8px;
+}
+.controle-loja-ui .loja-padrao-feriados p,
+.controle-loja-ui .loja-horario-herdado p {
+  color: #e2e2e2;
+  font-variant-numeric: tabular-nums;
+}
+.controle-loja-ui .loja-horario-herdado {
+  padding: 10px;
+  margin-top: 6px;
+  border-inline-start: 2px solid #ec2337;
+  background: #191919;
+}
+.controle-loja-ui .loja-horario-herdado button {
+  justify-self: start;
+}
+.controle-loja-ui .loja-visoes button {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding-inline: 5px;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  transform: none;
+}
+.controle-loja-ui :is(button, input, select):focus-visible {
+  outline: 2px solid #ffbd78;
+  outline-offset: 2px;
 }
 .controle-loja-ui .loja-visoes button[aria-pressed="false"] {
   background: #272727;
@@ -183,4 +300,75 @@
 }
 .controle-loja-ui [data-adicionar] {
   margin-top: 12px;
+}
+
+dialog.producao-janela:has(> #agenda-loja-financeiro) {
+  width: min(680px, calc(100% - 28px));
+}
+dialog.producao-janela:has(> .controle-loja-ui) {
+  inset: 14px;
+  max-width: calc(100% - 28px);
+  max-height: calc(100dvh - 28px);
+}
+dialog.producao-janela:has(> .controle-loja-ui) > .suporte-admin-cabecalho {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 10px 12px;
+}
+dialog.producao-janela:has(> .controle-loja-ui) > .suporte-admin-cabecalho h3 {
+  font-size: clamp(15px, 3.8vw, 18px);
+  line-height: 1.2;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+dialog.producao-janela:has(> .controle-loja-ui) > .suporte-admin-cabecalho .ui-x {
+  position: static;
+  width: 44px;
+  min-height: 44px;
+}
+#agenda-loja-financeiro {
+  container: agenda-loja / inline-size;
+}
+@container agenda-loja (min-width: 490px) {
+  .controle-loja-ui .loja-padrao-feriados {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .controle-loja-ui .loja-padrao-feriados .loja-titulo-ajuda {
+    grid-column: 1 / -1;
+  }
+  .controle-loja-ui .loja-padrao-feriados [data-precos-feriados] {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .controle-loja-ui .loja-padrao-feriados p {
+    align-self: center;
+  }
+  .controle-loja-ui .loja-meses {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 440px) {
+  dialog.producao-janela:has(> .controle-loja-ui) {
+    width: calc(100% - 24px);
+    max-width: calc(100% - 24px);
+    inset: 12px;
+    max-height: calc(100dvh - 24px);
+  }
+  dialog.producao-janela > .controle-loja-ui {
+    padding: 14px;
+  }
+  .controle-loja-ui fieldset,
+  .controle-loja-ui .loja-dia,
+  .controle-loja-ui [data-estado] {
+    padding: 10px;
+  }
+  .controle-loja-ui .loja-par-campos {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .controle-loja-ui .loja-horas input {
+    padding-inline: 8px;
+  }
 }
