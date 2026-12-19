@@ -1843,11 +1843,11 @@ async function salvarProdutoAdmin() {
   } catch (erro) {
     return avisoOperacao(erro.message);
   }
-  if (produtoEditandoId) {
-    await db.collection("produtos").doc(produtoEditandoId).update(produto);
-  } else {
-    await db.collection("produtos").add(produto);
-  }
+  const colecao = db.collection("produtos");
+  const ref = produtoEditandoId ? colecao.doc(produtoEditandoId) : colecao.doc();
+  await gravarCatalogoAdminUI((lote) =>
+    produtoEditandoId ? lote.update(ref, produto) : lote.set(ref, produto),
+  );
 
   alert("Produto salvo!");
   document.getElementById("produto-nome").value = "";
@@ -1966,11 +1966,11 @@ async function salvarAdicionalAdmin() {
     criadoEm: new Date().toISOString(),
   };
 
-  if (adicionalEditandoId) {
-    await db.collection("adicionais").doc(adicionalEditandoId).update(dadosAdicional);
-  } else {
-    await db.collection("adicionais").add(dadosAdicional);
-  }
+  const colecao = db.collection("adicionais");
+  const ref = adicionalEditandoId ? colecao.doc(adicionalEditandoId) : colecao.doc();
+  await gravarCatalogoAdminUI((lote) =>
+    adicionalEditandoId ? lote.update(ref, dadosAdicional) : lote.set(ref, dadosAdicional),
+  );
 
   adicionalEditandoId = null;
 
@@ -1981,13 +1981,29 @@ async function salvarAdicionalAdmin() {
 async function carregarAdicionaisProduto() {
   await carregarSelecaoAdicionaisCatalogoUI("produto-");
 }
+function atualizarVersaoCatalogoAdminUI(lote) {
+  lote.set(
+    db.collection("config").doc("loja"),
+    { versaoCatalogo: crypto.randomUUID() },
+    { merge: true },
+  );
+}
+async function gravarCatalogoAdminUI(aplicar) {
+  const lote = db.batch();
+  aplicar(lote);
+  atualizarVersaoCatalogoAdminUI(lote);
+  await lote.commit();
+}
 async function alternarProdutoAtivo(id, novoStatus) {
   const ref = db.collection("produtos").doc(id);
   const p = (await ref.get()).data();
-  await ref.update(
-    p.somenteAtendente
-      ? { ativo: false, disponivelAtendimento: novoStatus }
-      : { ativo: novoStatus },
+  await gravarCatalogoAdminUI((lote) =>
+    lote.update(
+      ref,
+      p.somenteAtendente
+        ? { ativo: false, disponivelAtendimento: novoStatus }
+        : { ativo: novoStatus },
+    ),
   );
 
   produtosCatalogoCacheUI = null;
@@ -1995,9 +2011,9 @@ async function alternarProdutoAtivo(id, novoStatus) {
 }
 
 async function alternarProdutoEsgotado(id, novoStatus) {
-  await db.collection("produtos").doc(id).update({
-    esgotado: novoStatus,
-  });
+  await gravarCatalogoAdminUI((lote) =>
+    lote.update(db.collection("produtos").doc(id), { esgotado: novoStatus }),
+  );
 
   produtosCatalogoCacheUI = null;
   await listarProdutosAdmin();
@@ -2006,7 +2022,7 @@ async function alternarProdutoEsgotado(id, novoStatus) {
 async function excluirProdutoAdmin(id) {
   if (!(await confirmarOperacao("Deseja excluir este produto?"))) return;
 
-  await db.collection("produtos").doc(id).delete();
+  await gravarCatalogoAdminUI((lote) => lote.delete(db.collection("produtos").doc(id)));
 
   produtosCatalogoCacheUI = null;
   await listarProdutosAdmin();
@@ -2334,6 +2350,7 @@ async function atualizarProdutoNaPosicaoAdmin(id, produto, ajustarOrdem) {
       }
     }
     t.update(ref, dados);
+    atualizarVersaoCatalogoAdminUI(t);
   });
 }
 
@@ -2433,49 +2450,49 @@ async function importarProdutosFixosParaFirebase() {
     })),
   ];
 
-  for (let i = 0; i < produtosFixos.length; i++) {
-    const p = produtosFixos[i];
+  await gravarCatalogoAdminUI((lote) =>
+    produtosFixos.forEach((p, i) => {
+      const produto = {
+        nome: p.nome || "",
+        descricao: p.desc || p.descricao || "",
+        categoria: p.categoria,
+        tipoBase: p.tipoBase,
+        ...(p.categoria === "combos"
+          ? {
+              comboQtdLanches: p.comboQtdLanches || 1,
+              comboComponentes: p.comboComponentes || [],
+            }
+          : {}),
 
-    const produto = {
-      nome: p.nome || "",
-      descricao: p.desc || p.descricao || "",
-      categoria: p.categoria,
-      tipoBase: p.tipoBase,
-      ...(p.categoria === "combos"
-        ? {
-            comboQtdLanches: p.comboQtdLanches || 1,
-            comboComponentes: p.comboComponentes || [],
-          }
-        : {}),
+        preco: Number(p.preco || 0),
+        precoIndustrial: Number(p.precoIndustrial || 0),
+        precoFrango: Number(p.precoFrango || 0),
+        precoFile: Number(p.precoFile || 0),
 
-      preco: Number(p.preco || 0),
-      precoIndustrial: Number(p.precoIndustrial || 0),
-      precoFrango: Number(p.precoFrango || 0),
-      precoFile: Number(p.precoFile || 0),
+        imagem: p.img || p.imagem || "",
+        ordem: i + 1,
 
-      imagem: p.img || p.imagem || "",
-      ordem: i + 1,
+        opcoes: {
+          artesanal: !!p.preco,
+          industrial: !!p.precoIndustrial,
+          frango: !!p.precoFrango,
+          file: !!p.precoFile,
+        },
 
-      opcoes: {
-        artesanal: !!p.preco,
-        industrial: !!p.precoIndustrial,
-        frango: !!p.precoFrango,
-        file: !!p.precoFile,
-      },
+        permiteAdicionais: true,
+        modoAdicional: "todos",
+        adicionaisPermitidos: [],
 
-      permiteAdicionais: true,
-      modoAdicional: "todos",
-      adicionaisPermitidos: [],
+        ativo: true,
+        esgotado: false,
 
-      ativo: true,
-      esgotado: false,
+        importadoDoCodigo: true,
+        criadoEm: new Date().toISOString(),
+      };
 
-      importadoDoCodigo: true,
-      criadoEm: new Date().toISOString(),
-    };
-
-    await db.collection("produtos").add(produto);
-  }
+      lote.set(db.collection("produtos").doc(), produto);
+    }),
+  );
 
   alert("Produtos importados com sucesso!");
   listarProdutosAdmin();
@@ -2604,33 +2621,35 @@ async function importarAdicionaisFixosParaFirebase() {
     { nome: "Cheddar", preco: 3 },
   ];
 
-  for (let i = 0; i < adicionaisFixos.length; i++) {
-    await db.collection("adicionais").add({
-      ...adicionaisFixos[i],
-      ordem: i + 1,
-      ativo: true,
-      esgotado: false,
-      criadoEm: new Date().toISOString(),
-    });
-  }
+  await gravarCatalogoAdminUI((lote) =>
+    adicionaisFixos.forEach((adicional, i) => {
+      lote.set(db.collection("adicionais").doc(), {
+        ...adicional,
+        ordem: i + 1,
+        ativo: true,
+        esgotado: false,
+        criadoEm: new Date().toISOString(),
+      });
+    }),
+  );
 
   alert("Adicionais importados!");
   listarAdicionaisAdmin();
   carregarAdicionaisProduto();
 }
 async function alternarAdicionalAtivo(id, novoStatus) {
-  await db.collection("adicionais").doc(id).update({
-    ativo: novoStatus,
-  });
+  await gravarCatalogoAdminUI((lote) =>
+    lote.update(db.collection("adicionais").doc(id), { ativo: novoStatus }),
+  );
 
   listarAdicionaisAdmin();
   carregarAdicionaisProduto();
 }
 
 async function alternarAdicionalEsgotado(id, novoStatus) {
-  await db.collection("adicionais").doc(id).update({
-    esgotado: novoStatus,
-  });
+  await gravarCatalogoAdminUI((lote) =>
+    lote.update(db.collection("adicionais").doc(id), { esgotado: novoStatus }),
+  );
 
   listarAdicionaisAdmin();
   carregarAdicionaisProduto();
@@ -2639,7 +2658,7 @@ async function alternarAdicionalEsgotado(id, novoStatus) {
 async function excluirAdicionalAdmin(id) {
   if (!(await confirmarOperacao("Excluir este adicional?"))) return;
 
-  await db.collection("adicionais").doc(id).delete();
+  await gravarCatalogoAdminUI((lote) => lote.delete(db.collection("adicionais").doc(id)));
 
   listarAdicionaisAdmin();
   carregarAdicionaisProduto();

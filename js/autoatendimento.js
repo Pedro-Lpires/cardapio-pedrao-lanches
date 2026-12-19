@@ -136,6 +136,7 @@ async function iniciarAutoatendimento() {
       : null,
   ]);
   if (loja?.exists) {
+    definirVersaoCatalogoAutoUI(loja.data().versaoCatalogo);
     globalThis.turnosCardapioMesaUI = turnosCardapioLojaUI(loja.data());
     globalThis.precosProdutosMesaUI = precosNoiteLojaUI(loja.data()).produtos;
   }
@@ -249,6 +250,7 @@ function mostrarIdentificacaoAutoatendimento() {
   );
   if (!entrada) return;
   anteciparCardapioAutoUI();
+  acompanharCatalogoAutoUI();
   return entrada;
 }
 async function criarSessaoAutoatendimento(clienteSalvo = null) {
@@ -694,16 +696,69 @@ async function mostrarSessaoAutoatendimento(abaInicial) {
     document.getElementById("lista-auto-" + categoria).innerHTML =
       htmlCarregandoUI("Buscando cardápio…");
   }
-  const { adicionais, produtos } = anteciparCardapioAutoUI();
-  await carregarCardapioAutoatendimento(adicionais, produtos);
+  const carga = anteciparCardapioAutoUI();
+  if (typeof acompanharCatalogoAutoUI === "function") acompanharCatalogoAutoUI();
+  await carregarCardapioAutoatendimento(carga.adicionais, carga.produtos, carga);
 }
 
 let cargaCardapioAutoUI;
+let versaoCatalogoAutoUI = "inicial";
+let pararCatalogoAutoUI;
+function definirVersaoCatalogoAutoUI(versao = "inicial") {
+  if (versaoCatalogoAutoUI === versao) return false;
+  versaoCatalogoAutoUI = versao;
+  cargaCardapioAutoUI = null;
+  return true;
+}
+function acompanharCatalogoAutoUI() {
+  if (pararCatalogoAutoUI) return;
+  pararCatalogoAutoUI = db
+    .collection("config")
+    .doc("loja")
+    .onSnapshot(
+      (doc) => {
+        const loja = doc.data() || {};
+        const mudouCatalogo = definirVersaoCatalogoAutoUI(loja.versaoCatalogo);
+        const precos = precosNoiteLojaUI(loja).produtos;
+        const turnos = turnosCardapioLojaUI(loja);
+        const mudouTurno =
+          JSON.stringify([precos, turnos]) !==
+          JSON.stringify([globalThis.precosProdutosMesaUI, globalThis.turnosCardapioMesaUI]);
+        globalThis.precosProdutosMesaUI = precos;
+        globalThis.turnosCardapioMesaUI = turnos;
+        if (!mudouCatalogo) {
+          if (mudouTurno && catalogoBaseMesaUI.length) atualizarCatalogoProgramadoMesaUI();
+          return;
+        }
+        const carga = anteciparCardapioAutoUI();
+        if (document.getElementById("lista-auto-lanches")) {
+          if (document.getElementById("modal-produto-auto")?.style.display === "flex")
+            fecharModalProdutoAuto(false);
+          if (document.getElementById("modal-combo-auto")?.style.display === "flex")
+            fecharComboAuto(false);
+          carregarCardapioAutoatendimento(carga.adicionais, carga.produtos, carga);
+        }
+      },
+      () => {},
+    );
+}
 function anteciparCardapioAutoUI() {
   if (cargaCardapioAutoUI?.expira > Date.now()) return cargaCardapioAutoUI;
-  const produtos = lerComPrazoUI(db.collection("produtos").where("ativo", "==", true).get());
-  const adicionais = carregarAdicionaisAutoatendimento();
+  const ler = (c) => lerComPrazoUI(db.collection(c).where("ativo", "==", true).get());
+  const rede =
+    typeof carregarCacheCardapioPublicoUI === "function"
+      ? carregarCacheCardapioPublicoUI(versaoCatalogoAutoUI).catch(() => null)
+      : null;
+  const produtos = rede
+    ? rede.then((dados) => dados?.produtos || ler("produtos"))
+    : ler("produtos");
+  const adicionais = carregarAdicionaisAutoatendimento(
+    rede?.then((dados) => dados?.adicionais || ler("adicionais")),
+  );
   const carga = { produtos, adicionais, expira: Date.now() + 30_000 };
+  rede?.then((dados) => {
+    if (dados) carga.expira = Infinity;
+  });
   cargaCardapioAutoUI = carga;
   produtos.catch(() => {
     if (cargaCardapioAutoUI === carga) cargaCardapioAutoUI = null;
@@ -711,11 +766,11 @@ function anteciparCardapioAutoUI() {
   return carga;
 }
 
-async function carregarAdicionaisAutoatendimento() {
+async function carregarAdicionaisAutoatendimento(fonte) {
   try {
-    const snap = await lerComPrazoUI(db.collection("adicionais").where("ativo", "==", true).get());
-
-    adicionaisAutoatendimento = [];
+    const snap = await (fonte ||
+      lerComPrazoUI(db.collection("adicionais").where("ativo", "==", true).get()));
+    const lista = [];
 
     snap.forEach((doc) => {
       const adicional = {
@@ -728,23 +783,26 @@ async function carregarAdicionaisAutoatendimento() {
         return;
       }
 
-      adicionaisAutoatendimento.push(adicional);
+      lista.push(adicional);
     });
 
-    adicionaisAutoatendimento.sort((a, b) => Number(a.ordem || 999) - Number(b.ordem || 999));
+    return lista.sort((a, b) => Number(a.ordem || 999) - Number(b.ordem || 999));
   } catch (erro) {
     console.error("Erro ao carregar adicionais:", erro);
+    return [];
   }
 }
-async function carregarCardapioAutoatendimento(adicionaisProntos, produtosProntos) {
+async function carregarCardapioAutoatendimento(adicionaisProntos, produtosProntos, carga) {
   try {
     const snap = await produtosProntos;
     // Os pedidos saem juntos, mas os cards só abrem com os acréscimos disponíveis.
-    await adicionaisProntos;
-
+    const listaAdicionais = await adicionaisProntos;
+    if (carga && cargaCardapioAutoUI !== carga) return;
+    adicionaisAutoatendimento = listaAdicionais;
     catalogoBaseMesaUI = snap.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
     atualizarCatalogoProgramadoMesaUI();
   } catch (erro) {
+    if (carga && cargaCardapioAutoUI && cargaCardapioAutoUI !== carga) return;
     console.error("Erro ao carregar cardápio:", erro);
 
     for (const categoria of ["lanches", "combos", "batatas", "bebidas"]) {

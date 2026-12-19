@@ -142,6 +142,8 @@ function criarServicoMesaPublica({
     const turnosCardapio = turnosCardapioLojaUI(config, agora());
     return {
       mesa: { id: ref.id, numero: d.mesa, ocupada: doc.exists && doc.data().ocupada === true },
+      aceitaPedidos: estadoCanalLojaUI(config, "mesa", agora()).aberta,
+      ...(config.versaoCatalogo ? { versaoCatalogo: config.versaoCatalogo } : {}),
       ...(precos ? { precosProdutos: precos } : {}),
       ...(turnosCardapio.length ? { turnosCardapio } : {}),
       ...(modo !== "normal" ? { modoPagamento: modo } : {}),

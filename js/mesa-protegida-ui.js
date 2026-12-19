@@ -242,6 +242,8 @@ async function iniciarMesaProtegidaUI(numero) {
   if (!dados) return false;
   globalThis.precosProdutosMesaUI = dados.precosProdutos;
   globalThis.turnosCardapioMesaUI = dados.turnosCardapio || [];
+  if (typeof definirVersaoCatalogoAutoUI === "function")
+    definirVersaoCatalogoAutoUI(dados.versaoCatalogo);
   mesaAutoatendimentoAtual = dados.mesa;
   mesaAutoatendimentoId = dados.mesa.id;
   let anterior = dados;

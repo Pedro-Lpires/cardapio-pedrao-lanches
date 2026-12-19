@@ -127,10 +127,16 @@ function acompanharLojaPublicaUI() {
       (doc) => {
         configLojaPublicaUI = doc.exists ? doc.data() : {};
         conferirHorarioLojaPublicaUI();
+        if (typeof atualizarCatalogoSiteUI === "function")
+          atualizarCatalogoSiteUI(configLojaPublicaUI.versaoCatalogo);
         if (typeof atualizarDestaquesLojaUI === "function")
           atualizarDestaquesLojaUI(configLojaPublicaUI);
       },
-      () => atualizarEstadoLojaPublicaUI("indisponivel"),
+      () => {
+        atualizarEstadoLojaPublicaUI("indisponivel");
+        if (typeof atualizarCatalogoSiteUI === "function")
+          atualizarCatalogoSiteUI("inicial", false);
+      },
     );
 }
 

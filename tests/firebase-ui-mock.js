@@ -791,6 +791,27 @@
       ouvintes.forEach((o) => o.fn(o.documento ? snapDoc(o.path) : snapshot(o.path, o.filtros))),
     );
   }
+  const fetchCatalogoFixture = window.fetch.bind(window);
+  window.fetch = (url, opcoes) => {
+    const caminho = new URL(String(url), document.baseURI);
+    if (caminho.pathname !== "/api/cardapio-publico") return fetchCatalogoFixture(url, opcoes);
+    const versao = docs.get("config/loja").versaoCatalogo || "inicial";
+    if (caminho.searchParams.get("v") !== versao)
+      return Promise.resolve(
+        Response.json({ erro: "O cardápio foi atualizado." }, { status: 409 }),
+      );
+    const listar = (prefixo, disponivel) =>
+      [...docs]
+        .filter(([path, dados]) => path.startsWith(prefixo) && dados.ativo && disponivel(dados))
+        .map(([path, dados]) => ({ ...dados, id: path.split("/").at(-1) }));
+    return Promise.resolve(
+      Response.json({
+        versao,
+        produtos: listar("produtos/", (p) => !p.somenteAtendente),
+        adicionais: listar("adicionais/", (a) => !a.esgotado),
+      }),
+    );
+  };
   function doc(path) {
     return {
       id: path.split("/").at(-1),
@@ -959,6 +980,17 @@
     }
     if (evento.data?.tipo === "revisao-alternar-loja") {
       doc("config/loja").update({ aberta: !docs.get("config/loja").aberta });
+      return;
+    }
+    if (evento.data?.tipo === "revisao-alterar-cardapio") {
+      const produto = docs.get("produtos/lanche1");
+      docs.set("produtos/lanche1", {
+        ...produto,
+        preco: 31,
+        esgotado: Boolean(evento.data.esgotado),
+      });
+      docs.get("config/loja").versaoCatalogo = crypto.randomUUID();
+      avisar();
       return;
     }
     if (evento.data?.tipo === "revisao-nova-leva-cozinha") {

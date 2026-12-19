@@ -135,8 +135,8 @@ function limitarQuantidadeProdutoComAdicionais(quantidade = qtdProdutoAtual) {
   return true;
 }
 let adicionais = [];
-async function carregarAdicionaisFirebase() {
-  const snap = await db.collection("adicionais").where("ativo", "==", true).get();
+async function carregarAdicionaisFirebase(fonte) {
+  const snap = await (fonte || db.collection("adicionais").where("ativo", "==", true).get());
 
   adicionais = [];
 
@@ -1509,14 +1509,16 @@ async function salvarPedidoFirebase(pedido) {
   }
 }
 
-async function carregarProdutosFirebase() {
-  const snap = await lerComPrazoUI(db.collection("produtos").where("ativo", "==", true).get());
+async function carregarProdutosFirebase(fonte) {
+  const snap = await (fonte ||
+    lerComPrazoUI(db.collection("produtos").where("ativo", "==", true).get()));
   // A consulta começa cedo. A montagem usa os formatadores dos scripts carregados depois.
   if (document.readyState === "loading")
     await new Promise((resolver) =>
       document.addEventListener("DOMContentLoaded", resolver, { once: true }),
     );
   catalogoBaseLojaUI = snap.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
+  marcaPrecosCardapioLojaUI = undefined;
   atualizarPrecosCardapioLojaUI();
 }
 
@@ -1627,6 +1629,52 @@ document.addEventListener("DOMContentLoaded", () => {
 
 const paginaTemCardapioCliente = document.getElementById("container-lanches");
 
+let versaoCardapioSiteUI;
+let cargaCardapioSiteUI;
+function atualizarCatalogoSiteUI(versao = "inicial", usarCache = true) {
+  if (!paginaTemCardapioCliente) return;
+  if (usarCache && versaoCardapioSiteUI === versao) return cargaCardapioSiteUI;
+  versaoCardapioSiteUI = versao;
+  const anterior = cargaCardapioSiteUI;
+  const fonte =
+    usarCache && typeof carregarCacheCardapioPublicoUI === "function"
+      ? carregarCacheCardapioPublicoUI(versao).catch(() => null)
+      : Promise.resolve(null);
+  // Uma resposta antiga nunca sobrescreve uma revisão recebida enquanto ela carregava.
+  const carga = fonte
+    .then(async (dados) => {
+      if (cargaCardapioSiteUI !== carga) return;
+      if (!dados) {
+        const [produtos, adicionais] = await Promise.all(
+          ["produtos", "adicionais"].map((c) =>
+            lerComPrazoUI(db.collection(c).where("ativo", "==", true).get()),
+          ),
+        );
+        if (cargaCardapioSiteUI !== carga) return;
+        dados = { produtos, adicionais };
+      }
+      await carregarAdicionaisFirebase(dados.adicionais);
+      if (cargaCardapioSiteUI !== carga) return;
+      await carregarProdutosFirebase(dados.produtos);
+      const modal = document.getElementById("modal-produto");
+      if (modal?.style.display === "flex") {
+        if (anterior) fecharModalProduto();
+        else if (!Object.values(adicionaisSelecionados).some((a) => a.qtd > 0))
+          montarAdicionais(categoriaProdutoAtual);
+      }
+    })
+    .catch((erro) => {
+      if (cargaCardapioSiteUI !== carga) return;
+      versaoCardapioSiteUI = undefined;
+      console.error("Falha ao carregar o cardápio:", erro);
+      if (!catalogoBaseLojaUI)
+        paginaTemCardapioCliente.innerHTML =
+          '<p>Não foi possível carregar o cardápio. Confira sua conexão.</p><button onclick="location.reload()">Tentar novamente</button>';
+    });
+  cargaCardapioSiteUI = carga;
+  return carga;
+}
+
 if (paginaTemCardapioCliente) {
   for (const id of [
     "container-lanches",
@@ -1635,23 +1683,7 @@ if (paginaTemCardapioCliente) {
     "container-batatas",
   ])
     document.getElementById(id).innerHTML = htmlCarregandoUI("Buscando cardápio…");
-  Promise.all([
-    carregarProdutosFirebase(),
-
-    carregarAdicionaisFirebase().then(() => {
-      const modal = document.getElementById("modal-produto");
-      if (
-        modal &&
-        modal.style.display === "flex" &&
-        !Object.values(adicionaisSelecionados).some((a) => a.qtd > 0)
-      )
-        montarAdicionais(categoriaProdutoAtual);
-    }),
-  ]).catch((erro) => {
-    console.error("Falha ao carregar o cardápio:", erro);
-    paginaTemCardapioCliente.innerHTML =
-      '<p>Não foi possível carregar o cardápio. Confira sua conexão.</p><button onclick="location.reload()">Tentar novamente</button>';
-  });
+  if (typeof acompanharLojaPublicaUI !== "function") atualizarCatalogoSiteUI("inicial", false);
 }
 
 function calcularDistancia(lat1, lon1, lat2, lon2) {

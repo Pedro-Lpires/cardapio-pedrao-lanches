@@ -61,6 +61,16 @@
       Conferir largura
     </button>
     <p id="medidas-layout" role="status"></p>
+    <button
+      onclick="frame.contentWindow.postMessage({tipo:'revisao-alterar-cardapio',esgotado:false}, location.origin)"
+    >
+      Simular preço de R$ 31
+    </button>
+    <button
+      onclick="frame.contentWindow.postMessage({tipo:'revisao-alterar-cardapio',esgotado:true}, location.origin)"
+    >
+      Simular item esgotado
+    </button>
     <output id="diagnostico-som" aria-live="polite"></output>
     <button
       id="simular-cozinha"

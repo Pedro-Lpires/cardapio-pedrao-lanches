@@ -4,6 +4,7 @@ const fs = require("fs"),
 const els = {};
 const el = (id) => (els[id] ||= { value: "", innerHTML: "" });
 let consultas = 0;
+const revisoes = [];
 const produtos = new Map([
   ["visivel", { nome: "Lanche visível", categoria: "lanches", ativo: true, preco: 20, ordem: 1 }],
   ["oculto", { nome: "Bebida oculta", categoria: "bebidas", ativo: false, preco: 5, ordem: 2 }],
@@ -22,18 +23,33 @@ const ctx = vm.createContext({
   console,
   Number,
   String,
+  crypto: { randomUUID: () => "revisao-" + (revisoes.length + 1) },
   document: { addEventListener() {}, getElementById: el },
   escaparOperacao: (s) => String(s ?? "").replaceAll("<", "&lt;"),
   normalizarBuscaUI: (s) => String(s || "").toLowerCase(),
   htmlCarregandoUI: (texto) => texto,
   db: {
-    collection: () => ({
+    collection: (nome) => ({
       get: async () => {
         consultas++;
         return { docs: await Promise.all([...produtos.keys()].map((id) => refProduto(id).get())) };
       },
-      doc: refProduto,
+      doc: nome === "config" ? (id) => ({ id, configuracao: true }) : refProduto,
     }),
+    batch: () => {
+      const escritas = [];
+      return {
+        update: (ref, patch) => escritas.push(() => ref.update(patch)),
+        set: (ref, { versaoCatalogo }, opcoes) => {
+          assert.equal(ref.id, "loja");
+          assert.equal(opcoes.merge, true);
+          escritas.push(() => revisoes.push(versaoCatalogo));
+        },
+        commit: async () => {
+          for (const escrever of escritas) await escrever();
+        },
+      };
+    },
     runTransaction: async (operacao) => {
       const escritas = [];
       await operacao({
@@ -42,6 +58,11 @@ const ctx = vm.createContext({
           return ref.get();
         },
         update: (ref, patch) => escritas.push(() => ref.update(patch)),
+        set: (ref, { versaoCatalogo }, opcoes) => {
+          assert.equal(ref.id, "loja");
+          assert.equal(opcoes.merge, true);
+          escritas.push(() => revisoes.push(versaoCatalogo));
+        },
       });
       for (const escrever of escritas) await escrever();
     },
@@ -194,8 +215,8 @@ vm.runInContext(
 );
 vm.runInContext(
   admin.slice(
-    admin.indexOf("async function alternarProdutoAtivo("),
-    admin.indexOf("async function alternarProdutoEsgotado("),
+    admin.indexOf("function atualizarVersaoCatalogoAdminUI("),
+    admin.indexOf("async function excluirProdutoAdmin("),
   ),
   ctx,
 );
@@ -217,6 +238,10 @@ vm.runInContext(
   assert.equal(produtos.get("oculto").ativo, true);
   assert.equal(consultas, 2);
   assert.ok(!el("lista-produtos-admin").innerHTML.includes("Bebida oculta"));
+  assert.deepEqual(revisoes, ["revisao-1"]);
+  await ctx.alternarProdutoEsgotado("oculto", true);
+  assert.equal(produtos.get("oculto").esgotado, true);
+  assert.deepEqual(revisoes, ["revisao-1", "revisao-2"]);
 
   produtos.set("kitubaina", { categoria: "bebidas", ordem: 76 });
   produtos.set("coca15", { categoria: "bebidas", ordem: 49 });
@@ -235,6 +260,7 @@ vm.runInContext(
   produtos.get("coca15").ordem = 51;
   await mover(51);
   assert.deepEqual(ordens(), [51, 52, 50, 53, 50]);
+  assert.equal(revisoes.length, 5);
   console.log(
     "PASS: opções de carne, filtro Ocultos, reativação, cache e reordenação de produtos.",
   );
