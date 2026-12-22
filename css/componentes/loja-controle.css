@@ -142,6 +142,33 @@
 .controle-loja-ui .loja-ajuste-registro .loja-agenda-acoes {
   margin-top: 10px;
 }
+.controle-loja-ui .loja-ajuste-campos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  margin: 8px 0 14px;
+  border: 1px solid #4a4a4a;
+  border-radius: 8px;
+  background: #242424;
+}
+.controle-loja-ui .loja-ajuste-campos label,
+.controle-loja-ui .loja-ajuste-campos button {
+  margin: 0;
+  min-width: 0;
+}
+.controle-loja-ui .loja-ajuste-alvo,
+.controle-loja-ui .loja-ajuste-campos [role="status"] {
+  grid-column: 1 / -1;
+}
+.controle-loja-ui .loja-ajuste-campos [role="status"] {
+  margin: 0;
+  font-size: 14px;
+}
+.controle-loja-ui .loja-ajuste-campos [role="status"]:empty {
+  position: absolute;
+}
 .controle-loja-ui .loja-par-campos + .loja-linha-ajuda,
 .controle-loja-ui .loja-visoes {
   margin-top: 4px;
@@ -290,9 +317,12 @@
 .controle-loja-ui .loja-cardapio-lista h4 {
   margin: 4px 0;
 }
-.controle-loja-ui .loja-cardapio-lista label {
-  min-height: 34px;
+.controle-loja-ui .loja-cardapio-lista label.loja-check {
+  min-height: 40px;
   margin: 3px 0;
+  padding: 5px 10px;
+  font-size: 14px;
+  line-height: 1.3;
 }
 .controle-loja-ui .loja-faixa-entrega {
   grid-template-columns: minmax(0, 1fr) minmax(80px, 6.5rem);

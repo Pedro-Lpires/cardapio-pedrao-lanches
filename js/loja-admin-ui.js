@@ -138,10 +138,11 @@ function prepararHorasAgendaLojaUI(box) {
   });
 }
 
-function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
+function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false, cardapio = null) {
   const box = janelaProducaoOperacao("precos-noite-loja", "Preços da noite");
   box.classList.add("controle-loja-ui");
   const precos = { ...atuais };
+  const selecionados = Array.isArray(cardapio) ? new Set(cardapio) : null;
   prepararAjudasAgendaLojaUI(box);
   const janela = box.closest("dialog");
   janela.addEventListener("cancel", (evento) => {
@@ -188,22 +189,44 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
             : await db.collection("produtos").get();
         if (!editor.isConnected || secao !== "itens") return;
         const produtos = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
+          .map((d) => ({ ...d.data(), id: d.id }))
           .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
         const nomes = new Map(produtos.map((p) => [p.id, p.nome]));
         const individuais = new Set(precos.produtos?.itens?.map((i) => i.id));
-        const lista = produtos.filter(
-          (p) => p.ativo || p.disponivelAtendimento || individuais.has(p.id),
+        const lista = produtos.filter((p) =>
+          selecionados
+            ? selecionados.has(p.id)
+            : p.ativo || p.disponivelAtendimento || individuais.has(p.id),
         );
-        for (const id of individuais)
-          if (!nomes.has(id)) lista.push({ id, nome: "Item fora do catálogo" });
+        if (!selecionados) {
+          for (const id of individuais)
+            if (!nomes.has(id)) lista.push({ id, nome: "Item fora do catálogo" });
+        } else if (!lista.length) {
+          editor.textContent =
+            "Os itens marcados não estão mais no catálogo. Confira o cardápio da data.";
+          return;
+        }
+        const categorias = Object.entries({
+          lanches: "Todos os lanches",
+          combos: "Todos os combos",
+          batatas: "Todas as batatas",
+          bebidas: "Todas as bebidas",
+        }).filter(([categoria]) => !selecionados || lista.some((p) => p.categoria === categoria));
+        const categoriasVisiveis = new Set(categorias.map(([categoria]) => categoria));
+        const idsVisiveis = new Set(lista.map((p) => p.id));
         editor.innerHTML = `<form>
           <div class="loja-titulo-ajuda"><strong>Ajustar preços</strong>${botaoAjudaAgendaLojaUI("precos")}</div>
-          <label>Aplicar em<select data-alvo><option value="todos">Todos os itens</option><optgroup label="Por categoria"><option value="cat:lanches">Todos os lanches</option><option value="cat:combos">Todos os combos</option><option value="cat:batatas">Todas as batatas</option><option value="cat:bebidas">Todas as bebidas</option></optgroup><optgroup label="Item único">${lista.map(({ id, nome }) => `<option value="item:${escaparOperacao(id)}">${escaparOperacao(nome)}</option>`).join("")}</optgroup></select></label>
+          <div class="loja-ajuste-campos">
+          <label class="loja-ajuste-alvo">Aplicar em<select data-alvo required><option value="" selected disabled>Selecione item ou grupo</option><option value="todos">${selecionados ? "Todos os itens da data" : "Todos os itens"}</option>${
+            categorias.length
+              ? `<optgroup label="Por categoria">${categorias.map(([id, nome]) => `<option value="cat:${id}">${nome}</option>`).join("")}</optgroup>`
+              : ""
+          }<optgroup label="${selecionados ? "Itens do cardápio da data" : "Item único"}">${lista.map(({ id, nome, preco }) => `<option value="item:${escaparOperacao(id)}">${escaparOperacao(nome)}${selecionados && Number.isFinite(preco) ? ` · ${moedaOperacao(preco)}` : ""}</option>`).join("")}</optgroup></select></label>
           <label>${textoAjuste}<input data-valor type="number" min="0" max="1000" step="0.01" inputmode="decimal" required></label>
           <button type="submit">Guardar ajuste</button>
+          <p class="loja-agenda-salva" data-ajuste-estado role="status"></p></div>
           <div class="loja-linha-ajuda"><button type="button" class="loja-secundario" data-editar-ajustes>Editar ou remover ajustes</button>${botaoAjudaAgendaLojaUI("remover")}</div>
-          <p data-ajuste-estado role="status"></p></form>`;
+          </form>`;
         const alvo = editor.querySelector("[data-alvo]");
         const valor = editor.querySelector("[data-valor]");
         const formulario = editor.querySelector("form");
@@ -219,24 +242,31 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
             : mesmaCategoria
               ? atual.centavos
               : undefined;
-          valor.value = Number.isSafeInteger(n) ? n / 100 : "";
+          valor.value = chave && Number.isSafeInteger(n) ? n / 100 : "";
           delete formulario.dataset.alterado;
         };
         const geral = () =>
           precos.produtos?.categoria ? "cat:" + precos.produtos.categoria : "todos";
+        const podeGerenciarGeral = (ajustes) =>
+          Number.isSafeInteger(ajustes.centavos) &&
+          (!selecionados || !ajustes.categoria || categoriasVisiveis.has(ajustes.categoria));
+        const ajustesVisiveis = (ajustes) =>
+          (ajustes.itens || []).filter(({ id }) => !selecionados || idsVisiveis.has(id));
         const atualizarGerencia = () => {
-          gerenciar.disabled = !(
-            precos.produtos?.itens?.length || Number.isSafeInteger(precos.produtos?.centavos)
-          );
+          const ajustes = precos.produtos || {};
+          gerenciar.disabled = !ajustesVisiveis(ajustes).length && !podeGerenciarGeral(ajustes);
         };
-        escolher(geral());
-        alvo.onchange = () => escolher(alvo.value);
+        alvo.onchange = () => {
+          escolher(alvo.value);
+          status.textContent = "";
+        };
         valor.oninput = () => (formulario.dataset.alterado = "true");
         formulario.onsubmit = (e) => {
           e.preventDefault();
+          const individual = alvo.value.startsWith("item:");
           const atual = precos.produtos || {};
           const centavos = lerCentavos(valor);
-          if (alvo.value.startsWith("item:")) {
+          if (individual) {
             const id = alvo.value.slice(5);
             precos.produtos = {
               ...atual,
@@ -248,9 +278,11 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
               centavos,
               categoria: alvo.value.startsWith("cat:") ? alvo.value.slice(4) : "",
             };
-          delete formulario.dataset.alterado;
+          escolher("");
           atualizarGerencia();
-          status.textContent = "Ajuste guardado.";
+          status.textContent = individual
+            ? "✓ Item salvo no rascunho."
+            : "✓ Ajuste salvo no rascunho.";
         };
         gerenciar.onclick = () => {
           const ajustes = janelaProducaoOperacao(
@@ -269,13 +301,13 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
           };
           const desenhar = () => {
             const atual = precos.produtos || {};
-            const linhas = (atual.itens || []).map(({ id, centavos }) => ({
+            const linhas = ajustesVisiveis(atual).map(({ id, centavos }) => ({
               id,
               centavos,
               chave: "item:" + id,
               nome: nomes.get(id) || "Item fora do catálogo",
             }));
-            if (Number.isSafeInteger(atual.centavos))
+            if (podeGerenciarGeral(atual))
               linhas.unshift({
                 centavos: atual.centavos,
                 chave: geral(),
@@ -284,7 +316,7 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
               });
             ajustes.innerHTML = `<div class="loja-titulo-ajuda"><strong>Ajustes guardados</strong>${botaoAjudaAgendaLojaUI("remover")}</div>
               <div data-lista-ajustes></div>
-              ${linhas.length ? '<button type="button" data-remover-todos>Remover todos os ajustes</button>' : "<p>Nenhum ajuste guardado.</p>"}
+              ${linhas.length ? `<button type="button" data-remover-todos>${selecionados ? "Remover ajustes do cardápio da data" : "Remover todos os ajustes"}</button>` : "<p>Nenhum ajuste guardado.</p>"}
               <p data-ajuste-retorno role="status"></p>`;
             const area = ajustes.querySelector("[data-lista-ajustes]");
             for (const linha of linhas) {
@@ -313,12 +345,22 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false) {
               removerTodos.onclick = async () => {
                 if (
                   !(await confirmarOperacao(
-                    "Remover todos os ajustes de preços dos itens desta regra?",
+                    selecionados
+                      ? "Remover os ajustes de preços dos itens selecionados no cardápio da data?"
+                      : "Remover todos os ajustes de preços dos itens desta regra?",
                   ))
                 )
                   return;
-                delete precos.produtos;
-                escolher("todos");
+                if (selecionados) {
+                  atual.itens = (atual.itens || []).filter(({ id }) => !idsVisiveis.has(id));
+                  if (podeGerenciarGeral(atual)) {
+                    delete atual.centavos;
+                    delete atual.categoria;
+                  }
+                  if (!atual.itens.length && !Number.isSafeInteger(atual.centavos))
+                    delete precos.produtos;
+                } else delete precos.produtos;
+                escolher("");
                 atualizarGerencia();
                 status.textContent = "Ajustes de itens removidos.";
                 fechar();
@@ -470,8 +512,8 @@ async function abrirControleLojaUI(programacao = false) {
           <div class="loja-horas" data-horas-data>${campoHoraAgendaLojaUI("Abre", "18:00", "data-abre", false)}${campoHoraAgendaLojaUI("Fecha", "03:00", "data-fecha", false)}${botaoAjudaAgendaLojaUI("horario")}</div>
           <div class="loja-dia loja-opcoes-data">
             <div class="loja-config-data">
-              <div class="loja-linha-ajuda"><button type="button" data-precos-data>Preços desta data</button>${botaoAjudaAgendaLojaUI("precos")}</div>
               <div class="loja-linha-ajuda"><button type="button" data-cardapio-data>Cardápio da data</button>${botaoAjudaAgendaLojaUI("cardapio")}</div>
+              <div class="loja-linha-ajuda"><button type="button" data-precos-data>Preços desta data</button>${botaoAjudaAgendaLojaUI("precos")}</div>
               <div class="loja-linha-ajuda"><button type="button" data-entrega-data>Entrega da data</button>${botaoAjudaAgendaLojaUI("entrega")}</div>
             </div><small data-resumo-data></small>
           </div>
@@ -683,6 +725,7 @@ async function abrirControleLojaUI(programacao = false) {
           status.textContent = "Preços guardados. Adicione a data à agenda e salve a programação.";
         },
         true,
+        cardapioData,
       );
     box.querySelector("[data-cardapio-data]").onclick = () =>
       editarCardapioDataLojaUI(cardapioData, (cardapio) => {

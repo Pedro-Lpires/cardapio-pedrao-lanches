@@ -244,6 +244,9 @@ async function testar() {
   assert.equal(noiteLojaUI(dados, Date.parse("2026-12-27T03:59:00-04:00")).dia, "2026-12-26");
   dados = { ...dados, excecoes: undefined };
   await ctx.abrirAgendaLojaFinanceiroUI();
+  assert.ok(
+    box.innerHTML.indexOf("data-cardapio-data") < box.innerHTML.indexOf("data-precos-data"),
+  );
   for (const [data, nome, fim] of [
     ["2026-12-25", "Natal", "04:00"],
     ["2026-12-31", "Ano-Novo", "06:00"],
@@ -257,6 +260,15 @@ async function testar() {
       feriado.checked = true;
       feriado.onchange();
       assert.equal(box.querySelector("[data-herdar-horario]").checked, false);
+      ctx.editarCardapioDataLojaUI = (_cardapio, aplicar) => aplicar(["especial", "combo"]);
+      box.querySelector("[data-cardapio-data]").onclick();
+      ctx.editarPrecosNoiteLojaUI = (_precos, salvar, somenteItens, cardapio) => {
+        assert.equal(somenteItens, true);
+        assert.deepEqual(cardapio, ["especial", "combo"]);
+        salvar({ produtos: { itens: [{ id: "especial", centavos: 500 }] } });
+      };
+      box.querySelector("[data-precos-data]").onclick();
+      ctx.editarPrecosNoiteLojaUI = editarPrecos;
     }
     box.querySelector("[data-adicionar]").onclick();
   }
@@ -268,6 +280,8 @@ async function testar() {
   assert.equal(Object.keys(dados.excecoes).length, 2);
   assert.equal(dados.excecoes["2026-12-25"].fecha, "04:00");
   assert.equal(dados.excecoes["2026-12-25"].herdarHorario, undefined);
+  assert.deepEqual(dados.excecoes["2026-12-25"].cardapio, ["especial", "combo"]);
+  assert.equal(dados.excecoes["2026-12-25"].precos.produtos.itens[0].centavos, 500);
   assert.equal(noiteLojaUI(dados, madrugadaNatal).dia, "2026-12-25");
   assert.equal(dados.excecoes["2026-12-31"].fecha, "06:00");
   assert.match(textos(box.querySelector("[data-excecoes]")), /✓ Programada/);
@@ -284,8 +298,63 @@ async function testar() {
   agenda.children[1].children[1].children[1].onclick();
   await box.querySelector("form").onsubmit({ preventDefault() {} });
   assert.deepEqual(Object.keys(dados.excecoes), ["2026-12-31"]);
+
+  const camposItens = new Map();
+  const editor = new Elemento();
+  editor.querySelector = (chave) => {
+    if (!camposItens.has(chave)) camposItens.set(chave, { dataset: {} });
+    return camposItens.get(chave);
+  };
+  const criarJanela = ctx.janelaProducaoOperacao;
+  ctx.janelaProducaoOperacao = () => {
+    const janela = criarJanela();
+    const consultar = janela.querySelector;
+    janela.closest().dataset = {};
+    janela.querySelector = (s) =>
+      s === "[data-editor]"
+        ? editor
+        : s === "[data-editor] form"
+          ? editor.querySelector("form")
+          : consultar(s);
+    const botaoItens = janela.querySelector("[data-produtos]");
+    botaoItens.click = () => botaoItens.onclick();
+    return janela;
+  };
+  ctx.carregarCatalogoConsultaFinanceiroUI = async () => ({
+    docs: [
+      ["especial", { nome: "Lanche da data", preco: 25, categoria: "lanches", ativo: true }],
+      ["combo", { nome: "Combo da data", preco: 50, categoria: "combos", ativo: true }],
+      ["coca", { nome: "Coca avulsa", preco: 10, categoria: "bebidas", ativo: true }],
+    ].map(([id, produto]) => ({ id, data: () => produto })),
+  });
+  ctx.moedaOperacao = (valor) => "R$ " + Number(valor).toFixed(2);
+  let ajustes;
+  const precos = { produtos: { itens: [{ id: "coca", centavos: 100 }] } };
+  ctx.editarPrecosNoiteLojaUI(precos, (r) => (ajustes = r), true, ["especial", "combo"]);
+  await new Promise(setImmediate);
+  assert.ok(editor.innerHTML.includes("Lanche da data · R$ 25.00"));
+  assert.ok(editor.innerHTML.includes("Combo da data · R$ 50.00"));
+  assert.doesNotMatch(editor.innerHTML, /Coca avulsa|cat:bebidas/);
+  editor.querySelector("[data-alvo]").value = "item:especial";
+  editor.querySelector("[data-valor]").value = "5";
+  editor.querySelector("form").onsubmit({ preventDefault() {} });
+  assert.equal(
+    editor.querySelector("[data-ajuste-estado]").textContent,
+    "✓ Item salvo no rascunho.",
+  );
+  assert.equal(editor.querySelector("[data-alvo]").value, "");
+  assert.equal(editor.querySelector("[data-valor]").value, "");
+  await box.querySelector("[data-concluir]").onclick();
+  assert.deepEqual(clone(ajustes.produtos.itens), [
+    { id: "coca", centavos: 100 },
+    { id: "especial", centavos: 500 },
+  ]);
+  ctx.editarPrecosNoiteLojaUI(precos, () => {}, true);
+  await new Promise(setImmediate);
+  assert.match(editor.innerHTML, /Coca avulsa/);
+  assert.match(editor.innerHTML, /cat:bebidas/);
   console.log(
-    "PASS: agenda só no financeiro, duas datas salvas, confirmação visual, madrugada, reabertura, edição e remoção.",
+    "PASS: agenda no financeiro, madrugada, edição e remoção; os preços da data seguem o cardápio escolhido no rascunho.",
   );
 }
 testar().catch((erro) => {
