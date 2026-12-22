@@ -1248,18 +1248,23 @@ async function imprimirRegistroOperacao(colecao, id, tipo) {
     return false;
   }
 }
-async function imprimirMesaOperacao(numero, tipo = "cozinha") {
+async function lerComandasParaOperacao(numero) {
+  if (typeof lerComandasMesaAtendenteUI === "function") return lerComandasMesaAtendenteUI(numero);
   const snap = await db
     .collection("comandas")
     .where("mesa", "==", numero)
     .where("status", "==", "Aberta")
     .get();
-  if (snap.empty) {
+  return snap.docs;
+}
+async function imprimirMesaOperacao(numero, tipo = "cozinha") {
+  const docs = await lerComandasParaOperacao(numero);
+  if (!docs.length) {
     avisoOperacao("Esta mesa não tem comandas abertas.");
     return false;
   }
   const comandas = await Promise.all(
-    snap.docs.map(async (d) => {
+    docs.map(async (d) => {
       const comanda = d.data();
       if (tipo !== "cozinha") return comanda;
       const itens = await completarItensOperacao(comanda.itens || []);
@@ -1289,6 +1294,7 @@ async function imprimirMesaOperacao(numero, tipo = "cozinha") {
 let tipoCentralOperacao = null;
 let modoCancelamentoCentralUI = false;
 let idCentralOperacao = null;
+let colecaoCentralOperacao = null;
 let registrosOperacao = [];
 let filaOperacao = [];
 let ouvintesOperacao = [];
@@ -1312,14 +1318,22 @@ function aplicarNumerosDiariosOperacao(pedidos) {
   return pedidos;
 }
 async function prepararContadorPedidoOperacao(banco, tipo = "todos") {
-  const dia = diaOperacionalPedidoOperacao(),
+  const janela = janelaOperacionalOperacao();
+  const dia = diaOperacionalPedidoOperacao(janela.inicio),
     ref = banco
       .collection("config")
       .doc((tipo === "Entrega" ? "contadorEntregas_" : "contadorPedidos_") + dia);
   const atual = await ref.get();
   if (atual.exists) return ref;
-  const pedidos = await banco.collection("pedidos").get();
-  const hoje = aplicarNumerosDiariosOperacao(pedidos.docs.map((d) => ({ ...d.data(), id: d.id })))
+  const pedidos = banco.collection("pedidos");
+  const [marcados, porData] = await Promise.all([
+    pedidos.where("diaOperacional", "==", dia).get(),
+    pedidos.where("dataMs", ">=", janela.inicio).where("dataMs", "<", janela.fim).get(),
+  ]);
+  const docs = new Map([...marcados.docs, ...porData.docs].map((d) => [d.id, d]));
+  const hoje = aplicarNumerosDiariosOperacao(
+    [...docs.values()].map((d) => ({ ...d.data(), id: d.id })),
+  )
     .filter(
       (p) => p.diaOperacional === dia && (tipo !== "Entrega" || /entrega/i.test(p.tipo || "")),
     )
@@ -1377,10 +1391,11 @@ async function numeroInternoPedidoOperacao(dados, id) {
   const pedidos = aplicarNumerosDiariosOperacao(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
   return pedidos.find((p) => p.id === id)?.numeroDia || "";
 }
-async function abrirCentralOperacao(tipo = null, registroId = null) {
+async function abrirCentralOperacao(tipo = null, registroId = null, colecao = null) {
   if (registroId && !tipo) tipo = tipoCentralOperacao;
   tipoCentralOperacao = tipo;
   idCentralOperacao = registroId;
+  colecaoCentralOperacao = registroId ? colecao : null;
   modoCancelamentoCentralUI = false;
   let box = document.getElementById("central-operacao");
   if (!box) {
@@ -1427,7 +1442,7 @@ async function abrirCentralOperacao(tipo = null, registroId = null) {
       "Escolha Delivery, Retirada ou Mesas para consultar os pedidos.";
     return;
   }
-  await carregarCentralOperacao();
+  await carregarCentralOperacao({ reutilizarEscutas: true });
 }
 function atualizarModoCancelamentoPedidosCentralUI() {
   document
@@ -1459,147 +1474,183 @@ function abrirControlesChapeiroOperacao() {
     '<p>Gerencie os pedidos que aparecem na chapa. A limpeza preserva os pedidos e pagamentos no histórico.</p><div class="operacao-acoes"><a class="botao-padrao" href="cozinha.html" target="_blank" rel="noopener">Abrir tela</a><button onclick="abrirFilaChapeiroOperacao()">Fila do chapeiro</button><button onclick="abrirFilaChapeiroOperacao()">Atualizar fila</button><button onclick="limparTelasProducaoOperacao()">Limpar telas</button></div>';
 }
 let viradaCentralOperacao;
-async function carregarCentralOperacao() {
+let consultaCentralOperacao = 0;
+let registrosCentralRenderizados = null;
+async function carregarCentralOperacao({ reutilizarEscutas = false } = {}) {
   clearTimeout(viradaCentralOperacao);
   if (!tipoCentralOperacao && !idCentralOperacao) return;
   const registrosTela = document.getElementById("registros-operacao");
+  registrosCentralRenderizados = null;
   if (registrosTela) registrosTela.innerHTML = htmlCarregandoUI("Carregando pedidos do dia…");
   const tipoSolicitado = tipoCentralOperacao,
     idSolicitado = idCentralOperacao;
+  const colecaoSolicitada = colecaoCentralOperacao;
+  const consulta = ++consultaCentralOperacao;
+  const janela = janelaOperacionalOperacao();
   viradaCentralOperacao = setTimeout(
     () => {
       const box = document.getElementById("central-operacao");
       if (box && !box.hidden) carregarCentralOperacao();
     },
-    Math.max(1000, janelaOperacionalOperacao().fim - Date.now() + 100),
+    Math.max(1000, janela.fim - Date.now() + 100),
   );
   try {
-    const snaps = await Promise.all(
+    const documentos = await Promise.all(
       ["pedidos", "comandas"].map(async (colecao) => {
         if (idSolicitado) {
+          if (colecaoSolicitada && colecaoSolicitada !== colecao) return [];
           const doc = await db.collection(colecao).doc(idSolicitado).get();
-          return { docs: doc.exists ? [doc] : [] };
+          return doc.exists ? [doc] : [];
         }
-        return colecao === "pedidos"
-          ? db.collection(colecao).where("dataMs", ">=", janelaOperacionalOperacao().inicio).get()
-          : db.collection(colecao).where("status", "==", "Aberta").get();
+        if (colecao === "pedidos") {
+          const acompanhados =
+            reutilizarEscutas && typeof obterPedidosTurnoAtendenteUI === "function"
+              ? obterPedidosTurnoAtendenteUI(janela)
+              : null;
+          if (acompanhados) return acompanhados;
+          return (
+            await db
+              .collection(colecao)
+              .where("dataMs", ">=", janela.inicio)
+              .where("dataMs", "<", janela.fim)
+              .get()
+          ).docs;
+        }
+        const abertas = () => db.collection(colecao).where("status", "==", "Aberta");
+        return reutilizarEscutas && typeof lerDadosMesaAtendenteUI === "function"
+          ? lerDadosMesaAtendenteUI(colecao, abertas)
+          : (await abertas().get()).docs;
       }),
     );
-    if (tipoSolicitado !== tipoCentralOperacao || idSolicitado !== idCentralOperacao) return;
-    registrosOperacao = snaps.flatMap((snap, i) =>
-      snap.docs.map((d) => ({ ...d.data(), id: d.id, colecao: i ? "comandas" : "pedidos" })),
+    if (
+      consulta !== consultaCentralOperacao ||
+      tipoSolicitado !== tipoCentralOperacao ||
+      idSolicitado !== idCentralOperacao
+    )
+      return;
+    registrosOperacao = documentos.flatMap((docs, i) =>
+      docs.map((d) => ({ ...d.data(), id: d.id, colecao: i ? "comandas" : "pedidos" })),
     );
     aplicarNumerosDiariosOperacao(registrosOperacao.filter((r) => r.colecao === "pedidos"));
-    // Pedidos locais vinculados são exibidos pela comanda para não duplicar preparo.
-    const vinculados = new Set(
-      registrosOperacao
-        .filter((r) => r.colecao === "comandas")
-        .map((r) => r.pedidoOrigemId)
-        .filter(Boolean),
-    );
-    const janela = janelaOperacionalOperacao();
-    const lista = registrosOperacao.filter(
-      (r) =>
-        (!idCentralOperacao || r.id === idCentralOperacao) &&
-        (!tipoCentralOperacao ||
-          (tipoCentralOperacao === "Mesas"
-            ? r.colecao === "comandas" || !!r.mesa || /local/i.test(r.tipo || "")
-            : String(r.tipo).toLowerCase() === tipoCentralOperacao.toLowerCase())) &&
-        !r.cancelado &&
-        !/cancelad/i.test(r.status || "") &&
-        (r.colecao === "comandas"
-          ? r.status === "Aberta" &&
-            (idCentralOperacao || tempoRegistroOperacao(r) >= janelaOperacionalOperacao().inicio)
-          : !r.vinculadoComanda &&
-            !vinculados.has(r.id) &&
-            (idCentralOperacao ||
-              (tempoRegistroOperacao(r) >= janelaOperacionalOperacao().inicio &&
-                tempoRegistroOperacao(r) < janela.fim))),
-    );
-    const grupo = (r) =>
-      r.mesa || r.colecao === "comandas"
-        ? "Mesas"
-        : /entrega/i.test(r.tipo || "")
-          ? "Delivery · Entregas"
-          : /local/i.test(r.tipo || "")
-            ? "Consumo no local · aguardando mesa"
-            : "Retiradas";
-    lista.sort(
-      (a, b) =>
-        grupo(a).localeCompare(grupo(b)) || tempoRegistroOperacao(a) - tempoRegistroOperacao(b),
-    );
-    document.getElementById("registros-operacao").innerHTML =
-      lista
-        .map((r) => {
-          const titulo = r.mesa
-            ? `Mesa ${r.mesa}`
-            : /entrega/i.test(r.tipo || "")
-              ? "Entrega"
-              : /local/i.test(r.tipo || "")
-                ? "Consumo no local"
-                : "Retirada";
-          const args = `'${r.colecao}','${escaparOperacao(r.id)}'`;
-          const recebido =
-            r.colecao === "pedidos"
-              ? saldoPedidoOperacao(r) === 0 &&
-                (valorRecebidoPedidoOperacao(r) > 0 || Number(r.valorTotal) === 0)
-              : r.pagamentoConfirmado === true || /^pago$/i.test(r.status || "");
-          const localSemMesa =
-            r.colecao === "pedidos" && /local/i.test(r.tipo || "") && !r.vinculadoComanda;
-          const acoes = localSemMesa
-            ? typeof abrirSelecaoMesaLocalSiteUI === "function"
-              ? `<button type="button" onclick="abrirSelecaoMesaLocalSiteUI('${escaparOperacao(r.id)}')">Vincular a uma mesa</button>`
-              : "<p>Vincule este pedido a uma mesa no painel do atendente antes de liberar a produção.</p>"
-            : acoesRegistroUI(r.colecao, r.id, /entrega/i.test(r.tipo || ""));
-          const status = recebido
-            ? r.retirado
-              ? "Retirado e pago"
-              : "Pagamento recebido"
-            : valorRecebidoPedidoOperacao(r) > 0
-              ? `Falta receber ${moedaOperacao(saldoPedidoOperacao(r))}`
-              : "Pagamento ainda não confirmado";
-          const formaExibida =
-            recebido && r.colecao === "pedidos"
-              ? [
-                  ...new Set(
-                    recebimentosPedidoOperacao(r).flatMap((recebimento) =>
-                      (recebimento.formas || [{ forma: recebimento.forma }])
-                        .map((f) => f.forma)
-                        .filter(Boolean),
-                    ),
-                  ),
-                ].join(" + ")
-              : r.pagamento;
-          return `<article class="registro-operacao">${!idCentralOperacao && r.colecao === "pedidos" && !r.mesa && !r.comandaId && !r.vinculadoComanda ? `<button class="cancelar-pedido-x-ui" type="button" data-cancelar-pedido-ui hidden aria-label="Cancelar pedido de ${escaparOperacao(r.nome || r.cliente || "cliente")}" onclick="cancelarPedidoPerfilUI('${escaparOperacao(r.id)}')">×</button>` : ""}<h3>${escaparOperacao(titulo)} — ${escaparOperacao(r.nome || r.cliente || "")}</h3><div class="pedido-lista-valor-ui"><p>${escaparOperacao(r.tipo || "Consumo no local")} · ${moedaOperacao(r.valorTotal)}</p>${!idCentralOperacao && r.colecao === "pedidos" && /^(Entrega|Retirada)$/i.test(r.tipo || "") && typeof abrirEditorPedidoUI === "function" ? `<button type="button" onclick="editarPedidoOperacao('${escaparOperacao(r.id)}')">Editar</button>` : ""}</div>${Number(r.descontoCreditoEntrega) > 0 ? `<p class="beneficio-pedido-ui">Benefícios: ${moedaOperacao(r.descontoCreditoEntrega)} no frete · taxa integral do motoboy: ${moedaOperacao(r.taxaEntrega)}</p>` : ""}${avisoDistanciaEntregaOperacao(r)}<p class="recebimento-status ${recebido ? "recebido" : ""}">${status}${formaExibida ? " · " + escaparOperacao(formaExibida) : ""}</p>${Number(r.valorADevolver || 0) > 0 ? `<p class="recebimento-status">Valor a devolver: ${moedaOperacao(r.valorADevolver)}</p>` : ""}${!idCentralOperacao ? acoesResumoPedidoOperacao(r, recebido) : `${itensHtmlOperacao(r.itens || [])}${r.observacao ? `<section class="molhos-atendente"><h4>Observação do pedido</h4><p>${escaparOperacao(r.observacao).replaceAll("\n", "<br>")}</p></section>` : ""}${acoes}<div class="registro-acoes-secundarias-ui"><button onclick="solicitarDocumentoClienteOperacao(${args})">Dados para nota fiscal</button></div>`}</article>`;
-        })
-        .join("") || "<p>Nenhum pedido pendente neste período.</p>";
-    if (idCentralOperacao && lista.length) {
-      const card = document.querySelector("#registros-operacao>.registro-operacao");
-      card
-        .querySelector(".ui-acoes-pedido")
-        ?.insertAdjacentHTML("beforebegin", molhosAtendenteOperacao(lista[0].itens || []));
-    }
-    atualizarModoCancelamentoPedidosCentralUI();
-    let anterior = "";
-    document.querySelectorAll("#registros-operacao>.registro-operacao").forEach((card, i) => {
-      const nome = grupo(lista[i]);
-      if (!tipoCentralOperacao && nome !== anterior) {
-        const h = document.createElement("h2");
-        h.textContent = nome;
-        card.before(h);
-      }
-      anterior = nome;
-    });
+    renderizarCentralOperacao(janela);
+    registrosCentralRenderizados = registrosTela;
   } catch (e) {
-    document.getElementById("registros-operacao").textContent =
-      "Não foi possível carregar os pedidos: " + e.message;
+    if (
+      consulta === consultaCentralOperacao &&
+      tipoSolicitado === tipoCentralOperacao &&
+      idSolicitado === idCentralOperacao &&
+      registrosTela
+    ) {
+      registrosTela.textContent = "Não foi possível carregar os pedidos: " + e.message;
+    }
   }
+}
+function renderizarCentralOperacao(janela) {
+  // Pedidos locais vinculados são exibidos pela comanda para não duplicar preparo.
+  const vinculados = new Set(
+    registrosOperacao
+      .filter((r) => r.colecao === "comandas")
+      .map((r) => r.pedidoOrigemId)
+      .filter(Boolean),
+  );
+  const lista = registrosOperacao.filter(
+    (r) =>
+      (!idCentralOperacao || r.id === idCentralOperacao) &&
+      (!tipoCentralOperacao ||
+        (tipoCentralOperacao === "Mesas"
+          ? r.colecao === "comandas" || !!r.mesa || /local/i.test(r.tipo || "")
+          : String(r.tipo).toLowerCase() === tipoCentralOperacao.toLowerCase())) &&
+      !r.cancelado &&
+      !/cancelad/i.test(r.status || "") &&
+      (r.colecao === "comandas"
+        ? r.status === "Aberta" &&
+          (idCentralOperacao || tempoRegistroOperacao(r) >= janelaOperacionalOperacao().inicio)
+        : !r.vinculadoComanda &&
+          !vinculados.has(r.id) &&
+          (idCentralOperacao ||
+            (tempoRegistroOperacao(r) >= janelaOperacionalOperacao().inicio &&
+              tempoRegistroOperacao(r) < janela.fim))),
+  );
+  const grupo = (r) =>
+    r.mesa || r.colecao === "comandas"
+      ? "Mesas"
+      : /entrega/i.test(r.tipo || "")
+        ? "Delivery · Entregas"
+        : /local/i.test(r.tipo || "")
+          ? "Consumo no local · aguardando mesa"
+          : "Retiradas";
+  lista.sort(
+    (a, b) =>
+      grupo(a).localeCompare(grupo(b)) || tempoRegistroOperacao(a) - tempoRegistroOperacao(b),
+  );
+  document.getElementById("registros-operacao").innerHTML =
+    lista
+      .map((r) => {
+        const titulo = r.mesa
+          ? `Mesa ${r.mesa}`
+          : /entrega/i.test(r.tipo || "")
+            ? "Entrega"
+            : /local/i.test(r.tipo || "")
+              ? "Consumo no local"
+              : "Retirada";
+        const args = `'${r.colecao}','${escaparOperacao(r.id)}'`;
+        const recebido =
+          r.colecao === "pedidos"
+            ? saldoPedidoOperacao(r) === 0 &&
+              (valorRecebidoPedidoOperacao(r) > 0 || Number(r.valorTotal) === 0)
+            : r.pagamentoConfirmado === true || /^pago$/i.test(r.status || "");
+        const localSemMesa =
+          r.colecao === "pedidos" && /local/i.test(r.tipo || "") && !r.vinculadoComanda;
+        const acoes = localSemMesa
+          ? typeof abrirSelecaoMesaLocalSiteUI === "function"
+            ? `<button type="button" onclick="abrirSelecaoMesaLocalSiteUI('${escaparOperacao(r.id)}')">Vincular a uma mesa</button>`
+            : "<p>Vincule este pedido a uma mesa no painel do atendente antes de liberar a produção.</p>"
+          : acoesRegistroUI(r.colecao, r.id, /entrega/i.test(r.tipo || ""));
+        const status = recebido
+          ? r.retirado
+            ? "Retirado e pago"
+            : "Pagamento recebido"
+          : valorRecebidoPedidoOperacao(r) > 0
+            ? `Falta receber ${moedaOperacao(saldoPedidoOperacao(r))}`
+            : "Pagamento ainda não confirmado";
+        const formaExibida =
+          recebido && r.colecao === "pedidos"
+            ? [
+                ...new Set(
+                  recebimentosPedidoOperacao(r).flatMap((recebimento) =>
+                    (recebimento.formas || [{ forma: recebimento.forma }])
+                      .map((f) => f.forma)
+                      .filter(Boolean),
+                  ),
+                ),
+              ].join(" + ")
+            : r.pagamento;
+        return `<article class="registro-operacao">${!idCentralOperacao && r.colecao === "pedidos" && !r.mesa && !r.comandaId && !r.vinculadoComanda ? `<button class="cancelar-pedido-x-ui" type="button" data-cancelar-pedido-ui hidden aria-label="Cancelar pedido de ${escaparOperacao(r.nome || r.cliente || "cliente")}" onclick="cancelarPedidoPerfilUI('${escaparOperacao(r.id)}')">×</button>` : ""}<h3>${escaparOperacao(titulo)} — ${escaparOperacao(r.nome || r.cliente || "")}</h3><div class="pedido-lista-valor-ui"><p>${escaparOperacao(r.tipo || "Consumo no local")} · ${moedaOperacao(r.valorTotal)}</p>${!idCentralOperacao && r.colecao === "pedidos" && /^(Entrega|Retirada)$/i.test(r.tipo || "") && typeof abrirEditorPedidoUI === "function" ? `<button type="button" onclick="editarPedidoOperacao('${escaparOperacao(r.id)}')">Editar</button>` : ""}</div>${Number(r.descontoCreditoEntrega) > 0 ? `<p class="beneficio-pedido-ui">Benefícios: ${moedaOperacao(r.descontoCreditoEntrega)} no frete · taxa integral do motoboy: ${moedaOperacao(r.taxaEntrega)}</p>` : ""}${avisoDistanciaEntregaOperacao(r)}<p class="recebimento-status ${recebido ? "recebido" : ""}">${status}${formaExibida ? " · " + escaparOperacao(formaExibida) : ""}</p>${Number(r.valorADevolver || 0) > 0 ? `<p class="recebimento-status">Valor a devolver: ${moedaOperacao(r.valorADevolver)}</p>` : ""}${!idCentralOperacao ? acoesResumoPedidoOperacao(r, recebido) : `${itensHtmlOperacao(r.itens || [])}${r.observacao ? `<section class="molhos-atendente"><h4>Observação do pedido</h4><p>${escaparOperacao(r.observacao).replaceAll("\n", "<br>")}</p></section>` : ""}${acoes}<div class="registro-acoes-secundarias-ui"><button onclick="solicitarDocumentoClienteOperacao(${args})">Dados para nota fiscal</button></div>`}</article>`;
+      })
+      .join("") || "<p>Nenhum pedido pendente neste período.</p>";
+  if (idCentralOperacao && lista.length) {
+    const card = document.querySelector("#registros-operacao>.registro-operacao");
+    card
+      .querySelector(".ui-acoes-pedido")
+      ?.insertAdjacentHTML("beforebegin", molhosAtendenteOperacao(lista[0].itens || []));
+  }
+  atualizarModoCancelamentoPedidosCentralUI();
+  let anterior = "";
+  document.querySelectorAll("#registros-operacao>.registro-operacao").forEach((card, i) => {
+    const nome = grupo(lista[i]);
+    if (!tipoCentralOperacao && nome !== anterior) {
+      const h = document.createElement("h2");
+      h.textContent = nome;
+      card.before(h);
+    }
+    anterior = nome;
+  });
 }
 function acoesResumoPedidoOperacao(r, recebido) {
   const id = escaparOperacao(r.id),
     externo = r.colecao === "pedidos" && /^(Entrega|Retirada)$/i.test(r.tipo || "");
   const retirada = r.tipo === "Retirada";
-  return `<div class="pedido-lista-acoes-ui"><button type="button" onclick="abrirCentralOperacao('${escaparOperacao(r.tipo || "")}','${id}')">Abrir pedido</button>${externo && (!recebido || (retirada && !r.retirado)) ? `<button type="button" onclick="confirmarRecebimentoOperacao('${id}',${retirada})">${retirada ? (recebido ? "Confirmar retirada" : "Confirmar pagamento") : "Confirmar recebimento"}</button>` : ""}</div>`;
+  return `<div class="pedido-lista-acoes-ui"><button type="button" onclick="abrirCentralOperacao('${escaparOperacao(r.tipo || "")}','${id}','${r.colecao}')">Abrir pedido</button>${externo && (!recebido || (retirada && !r.retirado)) ? `<button type="button" onclick="confirmarRecebimentoOperacao('${id}',${retirada})">${retirada ? (recebido ? "Confirmar retirada" : "Confirmar pagamento") : "Confirmar recebimento"}</button>` : ""}</div>`;
 }
 function distanciaEntregaOperacao(pedido) {
   const salva = Number(pedido.distanciaKm ?? pedido.km);
@@ -1847,12 +1898,26 @@ async function registrarRecebimentoPedidoOperacao(id, retirar, conferido) {
     return { ...patch, ...beneficio.patch, ...fidelidade.patch };
   });
 }
+const recebimentosOperacaoEmAndamento = new Set();
 async function confirmarRecebimentoOperacao(id, retirar = false) {
+  if (recebimentosOperacaoEmAndamento.has(id)) return false;
+  recebimentosOperacaoEmAndamento.add(id);
+  let encerrarCarregamento = () => {};
+  let registrado = false;
   try {
-    const doc = await db.collection("pedidos").doc(id).get();
-    if (!doc.exists) throw Error("Pedido não encontrado.");
-    const p = doc.data(),
-      saldo = saldoPedidoOperacao(p);
+    const listaConfirmacao = registrosCentralRenderizados;
+    let p =
+      listaConfirmacao && document.getElementById("registros-operacao") === listaConfirmacao
+        ? registrosOperacao.find((registro) => registro.colecao === "pedidos" && registro.id === id)
+        : null;
+    if (!p) {
+      encerrarCarregamento = iniciarCarregamentoUI("Conferindo pedido…");
+      const doc = await lerComPrazoUI(db.collection("pedidos").doc(id).get());
+      encerrarCarregamento();
+      if (!doc.exists) throw Error("Pedido não encontrado.");
+      p = doc.data();
+    }
+    const saldo = saldoPedidoOperacao(p);
     if (p.beneficiosConferirPagamento) {
       avisoOperacao(
         "O benefício alterou o total deste pedido. Abra Editar e confira os valores das formas de pagamento antes de receber.",
@@ -1864,12 +1929,36 @@ async function confirmarRecebimentoOperacao(id, retirar = false) {
       ? `Confirmar retirada do pedido #${p.numero || "-"}? ${saldo > 0 ? "Ao confirmar, você declara que recebeu " + moedaOperacao(saldo) + "." : "O pagamento já está confirmado."}`
       : `Confirmar o recebimento de ${moedaOperacao(saldo)} deste pedido?`;
     if (!(await confirmarOperacao(texto))) return false;
-    await registrarRecebimentoPedidoOperacao(id, retirar, p);
-    await carregarCentralOperacao();
+    encerrarCarregamento = iniciarCarregamentoUI(
+      retirar ? "Confirmando retirada…" : "Registrando recebimento…",
+    );
+    const recebimento = await registrarRecebimentoPedidoOperacao(id, retirar, p);
+    registrado = true;
+    encerrarCarregamento();
+    if (
+      registrosCentralRenderizados &&
+      document.getElementById("registros-operacao") === registrosCentralRenderizados &&
+      !document.getElementById("central-operacao")?.hidden
+    ) {
+      const registro = registrosOperacao.find(
+        (pedido) => pedido.colecao === "pedidos" && pedido.id === id,
+      );
+      if (registro) {
+        Object.assign(registro, recebimento);
+        renderizarCentralOperacao(janelaOperacionalOperacao());
+      }
+    }
     return true;
   } catch (e) {
-    avisoOperacao("Não foi possível confirmar: " + e.message);
-    return false;
+    encerrarCarregamento();
+    avisoOperacao(
+      registrado
+        ? "Recebimento confirmado. Atualize os pedidos para rever a lista."
+        : "Não foi possível confirmar: " + e.message,
+    );
+    return registrado;
+  } finally {
+    recebimentosOperacaoEmAndamento.delete(id);
   }
 }
 function tempoRegistroOperacao(r) {

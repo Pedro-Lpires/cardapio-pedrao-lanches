@@ -296,7 +296,7 @@ async function criarPedidoAtendenteBeneficiosUI(pedido) {
     }
   }
   const ref = db.collection("pedidos").doc();
-  await salvarPedidoComCupomOperacao(ref, pedido);
+  await salvarPedidoComCupomOperacao(ref, { ...pedido, id: ref.id });
   return ref;
 }
 let pararConfigBeneficiosUI = null;

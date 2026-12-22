@@ -443,8 +443,10 @@ async function abrirConfiguracaoPagamentosUI() {
 }
 async function abrirPagamentosPendentesUI() {
   const box = janelaProducaoOperacao("pagamentos-pendentes-ui", "Pagamentos pendentes");
+  if (box.getAttribute("aria-busy") === "true") return;
+  box.setAttribute("aria-busy", "true");
   box.classList.add("pagamento-online-ui");
-  box.textContent = "Carregando pedidos…";
+  box.innerHTML = htmlCarregandoUI("Carregando pedidos…");
   try {
     const { pedidos } = await chamarPagamentoOnlineUI("pendentes", {}, true);
     box.replaceChildren();
@@ -465,6 +467,8 @@ async function abrirPagamentosPendentesUI() {
     box.append(atualizar);
   } catch (erro) {
     box.textContent = erro.message;
+  } finally {
+    box.removeAttribute("aria-busy");
   }
 }
 async function abrirResumoPedidoAntecipadoUI(pedidoId) {
@@ -506,7 +510,7 @@ function abrirRecebimentoAntecipadoUI(p) {
   const select = box.querySelector("[data-forma]"),
     submit = box.querySelector('button[type="submit"]');
   const atualizar = () => {
-    submit.textContent = "Confirmar recebimento · " + select.value;
+    if (!submit.disabled) submit.textContent = "Confirmar recebimento · " + select.value;
   };
   box.querySelector("[data-dinheiro]").onclick = () => {
     select.value = "Dinheiro";
@@ -520,7 +524,11 @@ function abrirRecebimentoAntecipadoUI(p) {
   select.onchange = atualizar;
   box.querySelector("form").onsubmit = async (e) => {
     e.preventDefault();
+    if (submit.disabled) return;
     submit.disabled = true;
+    submit.setAttribute("aria-busy", "true");
+    submit.textContent = "Registrando recebimento…";
+    box.querySelector("[data-status]").textContent = submit.textContent;
     try {
       const { pedido } = await chamarPagamentoOnlineUI(
         "confirmarBalcao",
@@ -540,6 +548,8 @@ function abrirRecebimentoAntecipadoUI(p) {
     } catch (erro) {
       box.querySelector("[data-status]").textContent = erro.message;
       submit.disabled = false;
+      submit.removeAttribute("aria-busy");
+      atualizar();
     }
   };
 }

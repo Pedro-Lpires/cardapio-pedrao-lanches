@@ -45,16 +45,7 @@ async function desocuparMesaAtendenteUI(mesaId) {
   }
 }
 async function abrirSelecaoDesocuparMesaUI() {
-  try {
-    const loja = await db.collection("config").doc("loja").get();
-    if (!exigePagamentoAntecipadoLojaUI(loja.data() || {}, "mesa"))
-      throw Error(
-        "Desocupar mesa está disponível nos modos Online + dinheiro e Somente online das mesas.",
-      );
-    return abrirMesasOcupacaoUI(true);
-  } catch (erro) {
-    mostrarAvisoUI(erro.message, "conferir");
-  }
+  return abrirMesasOcupacaoUI(true);
 }
 async function abrirMesasOcupacaoUI(selecionar = false) {
   const box = janelaProducaoOperacao(
@@ -63,12 +54,24 @@ async function abrirMesasOcupacaoUI(selecionar = false) {
   );
   box.textContent = "Carregando mesas…";
   try {
-    const s = await db.collection("mesas").get();
+    const [docs, loja] = await Promise.all([
+      typeof lerDadosMesaAtendenteUI === "function"
+        ? lerDadosMesaAtendenteUI("mesas", () => db.collection("mesas").orderBy("numero"))
+        : db
+            .collection("mesas")
+            .get()
+            .then((snap) => snap.docs),
+      selecionar ? db.collection("config").doc("loja").get() : null,
+    ]);
+    if (loja && !exigePagamentoAntecipadoLojaUI(loja.data() || {}, "mesa"))
+      throw Error(
+        "Desocupar mesa está disponível nos modos Online + dinheiro e Somente online das mesas.",
+      );
     box.replaceChildren();
     const grade = document.createElement("div");
     grade.className = "mesas-ocupacao-grade-ui";
     for (let numero = 1; numero <= 20; numero++) {
-      const d = s.docs.find((d) => Number(d.data().numero) === numero),
+      const d = docs.find((d) => Number(d.data().numero) === numero),
         ocupada = d?.data().ocupada === true;
       const b = document.createElement("button");
       b.className = ocupada ? "mesa-ocupada-ui" : "mesa-livre-ui";
@@ -77,13 +80,17 @@ async function abrirMesasOcupacaoUI(selecionar = false) {
       b.onclick = async () => {
         if (!ocupada) return;
         if (selecionar) {
+          if (b.disabled) return;
           b.disabled = true;
+          const encerrarCarregamento = iniciarCarregamentoUI("Desocupando mesa…");
           try {
             await desocuparMesaOperacao(d.id);
+            encerrarCarregamento();
             if (typeof areaConsumoLocalRecarregar === "function")
               await areaConsumoLocalRecarregar();
             await abrirMesasOcupacaoUI(true);
           } catch (erro) {
+            encerrarCarregamento();
             mostrarAvisoUI(erro.message, "conferir");
             b.disabled = false;
           }
@@ -108,12 +115,16 @@ async function abrirMesasOcupacaoUI(selecionar = false) {
           const liberar = document.createElement("button");
           liberar.textContent = "Desocupar mesa";
           liberar.onclick = async () => {
+            if (liberar.disabled) return;
             liberar.disabled = true;
+            const encerrarCarregamento = iniciarCarregamentoUI("Desocupando mesa…");
             try {
               await desocuparMesaOperacao(d.id);
+              encerrarCarregamento();
               detalhe.textContent = "✓ Mesa livre. Histórico preservado.";
               await abrirMesasOcupacaoUI();
             } catch (erro) {
+              encerrarCarregamento();
               mostrarAvisoUI(erro.message, "conferir");
               liberar.disabled = false;
             }
@@ -153,8 +164,11 @@ async function liberarMesaSemComandasAbertasOperacao(mesaId, numero) {
 async function cancelarComandasMesasOperacao({
   comandaId = "",
   pagamentosConfirmados = false,
+  comandaConferida = null,
 } = {}) {
-  const alvo = comandaId ? await db.collection("comandas").doc(comandaId).get() : null;
+  const refAlvo = comandaId ? db.collection("comandas").doc(comandaId) : null;
+  const alvo =
+    refAlvo && (comandaConferida?.id === comandaId ? comandaConferida : await refAlvo.get());
   if (comandaId && (!alvo.exists || alvo.data().status !== "Aberta"))
     throw Error("Esta comanda não está mais aberta.");
   const numeroAlvo = alvo ? Number(alvo.data().mesa) : null;
@@ -167,9 +181,14 @@ async function cancelarComandasMesasOperacao({
         ).get();
   return db.runTransaction(async (t) => {
     // Ler as mesas primeiro faz o envio concorrente de um novo pedido invalidar a operação.
-    const mesasLidas = await Promise.all(
-      mesas.docs.map((d) => t.get(db.collection("mesas").doc(d.id))),
-    );
+    const [mesasLidas, alvoAtual] = await Promise.all([
+      Promise.all(mesas.docs.map((d) => t.get(db.collection("mesas").doc(d.id)))),
+      refAlvo && t.get(refAlvo),
+    ]);
+    if (refAlvo && (!alvoAtual.exists || alvoAtual.data().status !== "Aberta"))
+      throw Error("Esta comanda não está mais aberta.");
+    if (refAlvo && String(alvoAtual.data().mesa ?? "") !== String(alvo.data().mesa ?? ""))
+      throw Error("A mesa da comanda mudou. Reabra a comanda antes de cancelar.");
     const consultaAbertas = db.collection("comandas").where("status", "==", "Aberta");
     const abertas = alvo
       ? temMesaAlvo
@@ -182,20 +201,17 @@ async function cancelarComandasMesasOperacao({
               )
             ).flatMap((s) => s.docs),
           }
-        : { docs: [alvo] }
+        : { docs: [] }
       : await consultaAbertas.get();
     const comandas = await Promise.all(
-      abertas.docs.map((d) => t.get(db.collection("comandas").doc(d.id))),
+      abertas.docs
+        .filter((d) => d.id !== comandaId)
+        .map((d) => t.get(db.collection("comandas").doc(d.id))),
     );
+    if (alvoAtual) comandas.push(alvoAtual);
     const cancelar = comandas.filter(
       (d) => d.exists && d.data().status === "Aberta" && (!comandaId || d.id === comandaId),
     );
-    if (comandaId && !cancelar.length) throw Error("Esta comanda não está mais aberta.");
-    if (
-      alvo &&
-      cancelar.some((d) => String(d.data().mesa ?? "") !== String(alvo.data().mesa ?? ""))
-    )
-      throw Error("A mesa da comanda mudou. Reabra a comanda antes de cancelar.");
     const pagas = cancelar.filter((d) => (d.data().pagamentos || []).length > 0);
     if (pagas.length && !pagamentosConfirmados)
       throw Error(
@@ -216,7 +232,7 @@ async function cancelarComandasMesasOperacao({
         ),
     );
     const mesaIds = new Set(liberar.map((d) => d.id));
-    const [filas, sessoes, chamados] = await Promise.all([
+    const [filas, sessoes, chamados, consultasPedidos] = await Promise.all([
       Promise.all(
         cancelar.map((d) => db.collection("filaCozinha").where("origemId", "==", d.id).get()),
       ),
@@ -242,6 +258,9 @@ async function cancelarComandasMesasOperacao({
             ),
           ).then((ss) => ({ docs: ss.flatMap((s) => s.docs) }))
         : db.collection("chamadosMesa").where("status", "==", "aberto").get(),
+      Promise.all(
+        cancelar.map((d) => db.collection("pedidos").where("comandaId", "==", d.id).get()),
+      ),
     ]);
     const auxiliares = [
       ...filas.flatMap((s) =>
@@ -254,30 +273,31 @@ async function cancelarComandasMesasOperacao({
         .filter((d) => mesaIds.has(d.data().mesaId))
         .map((d) => ["chamadosMesa", d.id]),
     ];
-    const documentos = await Promise.all(
-      auxiliares.map(async ([colecao, id]) => ({
-        colecao,
-        ref: db.collection(colecao).doc(id),
-        doc: await t.get(db.collection(colecao).doc(id)),
-      })),
-    );
     // O QR e o vínculo do site mantêm um pedido além da comanda. Cancelar os dois
     // na mesma transação impede que uma cobrança pendente libere preparo depois.
     const pedidosVinculados = new Map();
-    for (const c of cancelar) {
-      const s = await db.collection("pedidos").where("comandaId", "==", c.id).get();
-      for (const p of s.docs) pedidosVinculados.set(p.id, { comandaId: c.id, origem: false });
+    cancelar.forEach((c, indice) => {
+      for (const p of consultasPedidos[indice].docs) {
+        pedidosVinculados.set(p.id, { comandaId: c.id, origem: false });
+      }
       const origem = c.data().pedidoOrigemId;
       if (typeof origem === "string" && origem && !origem.includes("/"))
         pedidosVinculados.set(origem, { comandaId: c.id, origem: true });
-    }
-    const pedidosLidos = await Promise.all(
-      [...pedidosVinculados].map(async ([id, vinculo]) => ({
-        vinculo,
-        ref: db.collection("pedidos").doc(id),
-        doc: await t.get(db.collection("pedidos").doc(id)),
-      })),
-    );
+    });
+    const [documentos, pedidosLidos] = await Promise.all([
+      Promise.all(
+        auxiliares.map(async ([colecao, id]) => {
+          const ref = db.collection(colecao).doc(id);
+          return { colecao, ref, doc: await t.get(ref) };
+        }),
+      ),
+      Promise.all(
+        [...pedidosVinculados].map(async ([id, vinculo]) => {
+          const ref = db.collection("pedidos").doc(id);
+          return { vinculo, ref, doc: await t.get(ref) };
+        }),
+      ),
+    ]);
     for (const { doc, vinculo } of pedidosLidos) {
       if (doc.exists && doc.data().comandaId && doc.data().comandaId !== vinculo.comandaId)
         throw Error("O vínculo do pedido mudou. Reabra a comanda antes de cancelar.");
@@ -359,19 +379,24 @@ let limpandoMesasAtendenteUI = false;
 async function limparTodasMesasAtendente() {
   if (limpandoMesasAtendenteUI) return;
   limpandoMesasAtendenteUI = true;
+  let encerrarCarregamento = () => {};
   try {
     const confirmou = await confirmarOperacao(
       "Limpar todas as mesas? As comandas abertas serão canceladas, sem finalizar vendas. Pedidos pendentes sairão da cozinha e as sessões da mesa serão encerradas. Se houver pagamentos registrados, eles permanecerão no histórico.",
     );
     if (!confirmou) return;
+    encerrarCarregamento = iniciarCarregamentoUI("Limpando mesas…");
     const resultado = await cancelarComandasMesasOperacao({ pagamentosConfirmados: true });
     await abrirConsumoLocal();
+    encerrarCarregamento();
     alert(
       `Mesas limpas. ${resultado.comandas} comanda(s) cancelada(s), sem finalização.${resultado.comPagamento ? " Os pagamentos já registrados foram mantidos no histórico." : ""}`,
     );
   } catch (erro) {
+    encerrarCarregamento();
     alert("Não foi possível limpar as mesas: " + erro.message);
   } finally {
+    encerrarCarregamento();
     limpandoMesasAtendenteUI = false;
   }
 }

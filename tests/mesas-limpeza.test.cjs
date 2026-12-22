@@ -68,7 +68,81 @@ const inicial = {
 };
 const ctx = vm.createContext({ Date, Set });
 vm.runInContext(fs.readFileSync("js/mesas-limpeza.js", "utf8"), ctx);
+
+async function conferirCancelamentoNoPainel() {
+  const leitura = Promise.withResolvers();
+  const confirmacao = Promise.withResolvers();
+  const gravacao = Promise.withResolvers();
+  const avisos = [];
+  let progresso = "";
+  let confirmou = 0;
+  let gravou = 0;
+  const botao = { textContent: "Cancelar comanda", setAttribute() {}, removeAttribute() {} };
+  const area = { querySelector: () => null, prepend: (aviso) => avisos.push(aviso.textContent) };
+  const tela = vm.createContext({
+    document: {
+      createElement: () => ({ setAttribute() {} }),
+      getElementById: () => area,
+    },
+    avisoOperacao: (texto) => avisos.push(texto),
+    mesaAbertaAtual: "m1",
+    abrirMesaAtendente: async (id) => assert.equal(id, "m1"),
+    lerComandaNavegacaoAtendenteUI: () => leitura.promise,
+    confirmarOperacao: () => {
+      confirmou++;
+      return confirmacao.promise;
+    },
+    iniciarCarregamentoUI: (texto) => {
+      progresso = texto;
+      return () => (progresso = "");
+    },
+    cancelarComandasMesasOperacao: async ({ comandaConferida }) => {
+      assert.equal(comandaConferida.id, "c1");
+      gravou++;
+      assert.match(progresso, /Cancelando comanda/i);
+      await gravacao.promise;
+    },
+  });
+  const fonte = fs.readFileSync("js/atendente.js", "utf8");
+  vm.runInContext(
+    fonte.slice(
+      fonte.indexOf("const cancelamentosComandaAtendenteUI"),
+      fonte.indexOf("async function calcularFidelidadeComandaAtendente"),
+    ),
+    tela,
+  );
+  const operacao = tela.cancelarComandaAtendente("c1", botao);
+  assert.equal(botao.disabled, true);
+  assert.match(botao.textContent, /Conferindo/);
+  await tela.cancelarComandaAtendente("c1");
+  leitura.resolve({ id: "c1", exists: true, data: () => ({ status: "Aberta" }) });
+  await tela.cancelarComandaAtendente("c1");
+  assert.equal(confirmou, 1);
+  confirmacao.resolve(true);
+  await tela.cancelarComandaAtendente("c1");
+  assert.equal(gravou, 1);
+  assert.match(botao.textContent, /Cancelando/);
+  gravacao.resolve();
+  await operacao;
+  assert.equal(progresso, "");
+  assert.deepEqual(avisos, ["✓ Comanda cancelada."]);
+
+  tela.cancelarComandasMesasOperacao = async () => {
+    throw Error("Sem conexão");
+  };
+  await tela.cancelarComandaAtendente("c1", botao);
+  assert.equal(botao.disabled, false);
+  assert.equal(botao.textContent, "Cancelar comanda");
+  assert.equal(progresso, "");
+  assert.match(avisos.at(-1), /Sem conexão/);
+  tela.confirmarOperacao = async () => false;
+  await tela.cancelarComandaAtendente("c1", botao);
+  assert.equal(botao.disabled, false);
+  assert.equal(avisos.length, 2);
+}
+
 (async () => {
+  await conferirCancelamentoNoPainel();
   const pedidoPago = {
     comandaId: "c1",
     valorPago: 15,
@@ -92,6 +166,19 @@ vm.runInContext(fs.readFileSync("js/mesas-limpeza.js", "utf8"), ctx);
     /pagamento registrado/,
   );
   assert.deepEqual(Object.fromEntries(ctx.db.dados), vinculado);
+  const comandaConferida = { id: "c1", exists: true, data: () => vinculado["comandas/c1"] };
+  ctx.db.dados.set("comandas/c1", { ...vinculado["comandas/c1"], mesa: 2 });
+  await assert.rejects(
+    () =>
+      ctx.cancelarComandasMesasOperacao({
+        comandaId: "c1",
+        comandaConferida,
+        pagamentosConfirmados: true,
+      }),
+    /A mesa da comanda mudou/,
+  );
+  assert.equal(ctx.db.dados.get("comandas/c1").status, "Aberta");
+  ctx.db = banco(vinculado);
   await ctx.cancelarComandasMesasOperacao({ comandaId: "c1", pagamentosConfirmados: true });
   for (const id of ["p1", "p2"]) assert.equal(ctx.db.dados.get("pedidos/" + id).cancelado, true);
   assert.deepEqual(

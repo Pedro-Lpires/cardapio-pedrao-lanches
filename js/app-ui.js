@@ -21,7 +21,7 @@ function atualizarPublicoCampanhaUI() {
 }
 function acoesRegistroUI(colecao, id, entrega = false) {
   const a = `'${colecao}','${escaparOperacao(id)}'`;
-  return `<div class="operacao-acoes ui-acoes-pedido"><button onclick="abrirDestinoPedidoUI('cozinha',${a})">Cozinha</button>${entrega ? `<button onclick="abrirDestinoPedidoUI('motoboy',${a})">Motoboy</button>` : ""}<button title="Imprimir conferência" aria-label="Imprimir conferência" onclick="imprimirRegistroOperacao(${a},'geral')">Imprimir</button>${colecao === "comandas" ? `<button class="comanda-cancelar-topo-ui" onclick="cancelarComandaAtendente('${escaparOperacao(id)}')">Cancelar comanda</button>` : ""}</div>`;
+  return `<div class="operacao-acoes ui-acoes-pedido"><button onclick="abrirDestinoPedidoUI('cozinha',${a})">Cozinha</button>${entrega ? `<button onclick="abrirDestinoPedidoUI('motoboy',${a})">Motoboy</button>` : ""}<button title="Imprimir conferência" aria-label="Imprimir conferência" onclick="imprimirRegistroOperacao(${a},'geral')">Imprimir</button>${colecao === "comandas" ? `<button type="button" class="comanda-cancelar-topo-ui" onclick="cancelarComandaAtendente('${escaparOperacao(id)}', this)">Cancelar comanda</button>` : ""}</div>`;
 }
 const telasAtendenteUI = [
   "area-consumo-local",
@@ -56,13 +56,16 @@ function fecharFluxoAtendenteUI() {
 }
 async function voltarFluxoAtendenteUI() {
   if (profundidadeUI) return fecharFluxoAtendenteUI();
+  const atual = pilhaAtendenteUI.at(-1);
+  if (atual?.nome === "abrirCentralOperacao" && !atual.args[0] && !atual.args[1])
+    return fecharFluxoAtendenteUI();
   const pagamento =
     /^(abrirFechamento|abrirPagamento|abrirIdentificacao|abrirBeneficios|abrirFormaPagamento)/;
   const rota = [...pilhaAtendenteUI]
     .reverse()
     .find((r) => r.nome === "abrirComandaVisual" || pagamento.test(r.nome));
   if (rota?.args[0]) {
-    const doc = await lerComPrazoUI(db.collection("comandas").doc(rota.args[0]).get());
+    const doc = await lerComandaNavegacaoAtendenteUI(rota.args[0]);
     if (!doc.exists || doc.data().status !== "Aberta") {
       limparHistoricoComandaUI(rota.args[0]);
     } else if (
@@ -105,7 +108,7 @@ async function fecharEtapaAtendenteUI() {
     ) &&
     rota.args[0]
   ) {
-    const doc = await lerComPrazoUI(db.collection("comandas").doc(rota.args[0]).get());
+    const doc = await lerComandaNavegacaoAtendenteUI(rota.args[0]);
     if (!doc.exists || doc.data().status !== "Aberta") return voltarFluxoAtendenteUI();
     const id = rota.args[0];
     reiniciarHistoricoPagamentoUI(id);
@@ -311,19 +314,29 @@ function instalarNavegacaoAtendenteUI() {
   }
   if (typeof abrirComandaPelaLista === "function")
     window.abrirComandaPelaLista = async (id, numeroMesa) => {
-      const s = await db.collection("mesas").where("numero", "==", Number(numeroMesa)).get();
-      if (s.empty) return avisoOperacao("Mesa não encontrada.");
-      mesaAbertaAtual = s.docs[0].id;
-      await abrirComandaVisual(id);
+      try {
+        const mesa = await lerMesaPeloNumeroAtendenteUI(numeroMesa);
+        if (!mesa) return avisoOperacao("Mesa não encontrada.");
+        mesaAbertaAtual = mesa.id;
+        await abrirComandaVisual(id);
+      } catch (e) {
+        avisoOperacao("Não foi possível abrir a comanda: " + e.message);
+      }
     };
+  const novasComandasEmAndamento = new Set();
   window.novaComandaMesa = async (mesaId) => {
-    const nome = await dialogoOperacao("Nova comanda", "text", false, {
-      label: "Nome do cliente",
-      botao: "Criar comanda",
-    });
-    if (!nome?.trim()) return;
+    if (novasComandasEmAndamento.has(mesaId)) return;
+    novasComandasEmAndamento.add(mesaId);
+    let encerrarCarregamento = () => {};
+    let criada = false;
     try {
-      const mesa = await db.collection("mesas").doc(mesaId).get();
+      const nome = await dialogoOperacao("Nova comanda", "text", false, {
+        label: "Nome do cliente",
+        botao: "Criar comanda",
+      });
+      if (!nome?.trim()) return;
+      encerrarCarregamento = iniciarCarregamentoUI("Criando comanda…");
+      const mesa = await lerMesaAtendenteUI(mesaId);
       if (!mesa.exists) throw Error("Mesa não encontrada.");
       const ref = db.collection("comandas").doc();
       const b = db.batch();
@@ -345,19 +358,24 @@ function instalarNavegacaoAtendenteUI() {
       );
       b.update(mesa.ref, { ocupada: true, ultimaComandaAbertaId: ref.id });
       await b.commit();
+      criada = true;
       await abrirComandaVisual(ref.id);
     } catch (e) {
-      avisoOperacao("Não foi possível abrir a comanda: " + e.message);
+      encerrarCarregamento();
+      avisoOperacao(
+        criada
+          ? "Comanda criada. Abra a mesa para consultar."
+          : "Não foi possível abrir a comanda: " + e.message,
+      );
+    } finally {
+      encerrarCarregamento();
+      novasComandasEmAndamento.delete(mesaId);
     }
   };
 }
 async function enviarMesaCozinhaUI(mesa) {
-  const snap = await db
-    .collection("comandas")
-    .where("mesa", "==", mesa)
-    .where("status", "==", "Aberta")
-    .get();
-  for (const d of snap.docs) {
+  const comandas = await lerComandasParaOperacao(mesa);
+  for (const d of comandas) {
     if ((await confirmarProducaoOperacao("comandas", d.id, true)) === false) return false;
   }
   return true;
@@ -552,6 +570,8 @@ function instalarCarregamentoAcoesUI() {
   const acoes = {
     buscarCliente: "Entrando…",
     loginAtendente: "Entrando…",
+    salvarPedidoEntregaAtendente: "Criando pedido…",
+    salvarPedidoRetiradaAtendente: "Criando pedido…",
     salvarPerfilCliente: "Salvando…",
     criarPerfilCliente: "Criando conta…",
     abrirPedidosCliente: "Buscando…",
@@ -570,7 +590,8 @@ function instalarCarregamentoAcoesUI() {
     window[nome] = async function (...args) {
       if (executando) return;
       executando = true;
-      const botao = document.activeElement?.closest("button");
+      const botao =
+        args.find((arg) => arg?.matches?.("button")) || document.activeElement?.closest("button");
       const conteudo = botao?.innerHTML;
       if (botao) {
         botao.disabled = true;

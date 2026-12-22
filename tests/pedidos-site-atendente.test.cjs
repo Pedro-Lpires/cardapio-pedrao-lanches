@@ -123,6 +123,16 @@ for (const nome of [
   "abrirPedidosParaVincularNaMesa",
 ])
   carregar(nome);
+const atendente = fs.readFileSync("js/atendente.js", "utf8");
+vm.runInContext(
+  atendente.slice(
+    atendente.indexOf("const dadosMesaAtendenteUI"),
+    atendente.indexOf("async function loginAtendente"),
+  ),
+  ctx,
+);
+ctx.lerComPrazoUI = (p) => p;
+ctx.iniciarCarregamentoUI = () => () => {};
 ctx.localizarProdutoIdPedido = async (i) => i.produtoId || "lanche";
 ctx.completarItensOperacao = async (itens) => clone(itens);
 ctx.carregarPedidosRetiradaAtendente = async () => {};

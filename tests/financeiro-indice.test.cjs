@@ -171,6 +171,8 @@ const em = (s) => Date.parse(s + "-04:00");
     window: {},
     localStorage: { getItem: (k) => (k === "atendenteId" ? "pedro" : "Pedro") },
     dialogoOperacao: async () => "Cliente manual",
+    lerMesaAtendenteUI: (id) => manual.collection("mesas").doc(id).get(),
+    iniciarCarregamentoUI: () => () => {},
     abrirComandaVisual: async (id) => {
       aberta = id;
     },
@@ -185,12 +187,19 @@ const em = (s) => Date.parse(s + "-04:00");
     manualCtx,
   );
   const interfaceFonte = fs.readFileSync("js/app-ui.js", "utf8"),
-    inicioManual = interfaceFonte.indexOf("window.novaComandaMesa =");
+    inicioManual = interfaceFonte.indexOf("const novasComandasEmAndamento");
   vm.runInContext(
     interfaceFonte.slice(inicioManual, interfaceFonte.indexOf("\n  };", inicioManual) + 6),
     manualCtx,
   );
-  await manualCtx.window.novaComandaMesa("m1");
+  await Promise.all([
+    manualCtx.window.novaComandaMesa("m1"),
+    manualCtx.window.novaComandaMesa("m1"),
+  ]);
+  assert.equal(
+    [...manual.dados.keys()].filter((caminho) => caminho.startsWith("comandas/")).length,
+    1,
+  );
   const criada = manual.dados.get("comandas/" + aberta);
   assert.equal(criada.atendenteNome, "Pedro");
   assert.equal(criada.valorTotal, 0);

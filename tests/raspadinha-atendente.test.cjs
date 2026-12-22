@@ -56,6 +56,7 @@ Object.assign(ctx, {
   comprasParaResgateRaspadinha: async () => [{ valor: "pedidos/novo", texto: "Pedido novo" }],
   escaparOperacao: String,
   moedaOperacao: String,
+  iniciarCarregamentoUI: () => () => {},
 });
 async function testar() {
   await ctx.abrirResgateRaspadinha();

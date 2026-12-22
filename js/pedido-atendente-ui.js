@@ -65,7 +65,7 @@ function montarPedidoAtendenteUI(contexto) {
       <button type="button" id="pedido-pagamento-resumo-${contexto}" onclick="abrirPagamentoPedidoUI('${contexto}')">${escaparOperacao(resumoPagamentoPedidoUI(pedido))} <span>›</span></button>
       <input hidden type="radio" name="pagamento-${contexto}-atendente" value="${escaparOperacao(pedido.formaPagamento || "")}" ${pedido.formaPagamento ? "checked" : ""}>
     </section>
-    <button class="pedido-criar-ui" type="button" onclick="salvarPedido${sufixo}Atendente()">Criar pedido</button>
+    <button class="pedido-criar-ui" type="button" onclick="salvarPedido${sufixo}Atendente(this)">Criar pedido</button>
   </div>`;
 }
 async function abrirCatalogoPedidoAtendenteUI(contexto) {

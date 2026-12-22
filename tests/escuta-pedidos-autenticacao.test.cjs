@@ -46,7 +46,8 @@ const ctx = vm.createContext({
     where() {
       return this;
     },
-    onSnapshot(ok, erro) {
+    onSnapshot(opcoes, ok, erro) {
+      assert.equal(opcoes.includeMetadataChanges, true);
       abertos++;
       sucesso = ok;
       falha = erro;
@@ -70,6 +71,10 @@ vm.runInContext(fs.readFileSync("js/pedidos-site-atendente.js", "utf8"), ctx);
   assert.equal(encerrados, 1);
   sucesso({ docs: [] });
   assert.equal(status.hidden, true);
+  assert.ok(ctx.obterPedidosTurnoAtendenteUI({ inicio: 1 }));
+  assert.equal(ctx.obterPedidosTurnoAtendenteUI({ inicio: 2 }), null);
+  sucesso({ docs: [], metadata: { fromCache: true } });
+  assert.equal(ctx.obterPedidosTurnoAtendenteUI({ inicio: 1 }), null);
   falha(
     Object.assign(Error("Missing or insufficient permissions."), { code: "permission-denied" }),
   );

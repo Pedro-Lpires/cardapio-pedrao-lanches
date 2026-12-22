@@ -28,6 +28,14 @@ const ctx = vm.createContext({
   },
 });
 const fonte = fs.readFileSync("js/app-ui.js", "utf8");
+const atendente = fs.readFileSync("js/atendente.js", "utf8");
+vm.runInContext(
+  atendente.slice(
+    atendente.indexOf("const dadosMesaAtendenteUI"),
+    atendente.indexOf("async function loginAtendente"),
+  ),
+  ctx,
+);
 vm.runInContext(
   fonte.slice(
     fonte.indexOf("const telasAtendenteUI ="),
@@ -56,6 +64,13 @@ const pilha = (ultima) =>
     assert.equal(menu.hidden, false);
     assert.equal(vm.runInContext("pilhaAtendenteUI.length", ctx), 0);
   }
+  menu.hidden = true;
+  vm.runInContext(
+    "pilhaAtendenteUI = [{nome:'abrirEntregaAtendente',args:[]},{nome:'abrirCentralOperacao',args:[]}];",
+    ctx,
+  );
+  await ctx.fecharEtapaAtendenteUI();
+  assert.equal(menu.hidden, false, "Fechar a central principal volta para o menu do atendente");
   console.log(
     "PASS: Voltar não reabre comanda paga, cancelada ou excluída; saldo pendente volta à escolha de pagamento.",
   );

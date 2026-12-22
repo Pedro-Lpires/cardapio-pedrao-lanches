@@ -5,6 +5,7 @@ let pedidosSitePendentesUI = [],
   viradaPedidosSiteUI = null;
 let pedidosSiteInicioUI = null,
   pedidosSiteRecebidosUI = false;
+let pedidosTurnoAtendenteUI = null;
 let versaoEscutaPedidosSiteUI = 0,
   tentativaEscutaPedidosSiteUI = 0,
   repetirEscutaPedidosSiteUI = null;
@@ -116,11 +117,15 @@ function processarPedidosSiteUI(pedidos, inicio) {
 }
 function encerrarPedidosSiteUI() {
   versaoEscutaPedidosSiteUI++;
+  pedidosTurnoAtendenteUI = null;
   clearTimeout(repetirEscutaPedidosSiteUI);
   pararPedidosSiteUI?.();
   pararPedidosSiteUI = null;
   clearTimeout(viradaPedidosSiteUI);
   viradaPedidosSiteUI = null;
+}
+function obterPedidosTurnoAtendenteUI(janela) {
+  return pedidosTurnoAtendenteUI?.inicio === janela.inicio ? pedidosTurnoAtendenteUI.docs : null;
 }
 async function iniciarPedidosSiteUI() {
   if (!document.querySelector(".menu-atendente")) return;
@@ -141,8 +146,14 @@ async function iniciarPedidosSiteUI() {
     .where("dataMs", ">=", janela.inicio)
     .where("dataMs", "<", janela.fim)
     .onSnapshot(
+      { includeMetadataChanges: true },
       (snap) => {
         if (versao !== versaoEscutaPedidosSiteUI) return;
+        if (snap.metadata?.fromCache) {
+          pedidosTurnoAtendenteUI = null;
+          return;
+        }
+        pedidosTurnoAtendenteUI = { inicio: janela.inicio, docs: snap.docs };
         tentativaEscutaPedidosSiteUI = 0;
         const status = document.getElementById("pedidos-site-status");
         if (status) status.hidden = true;
@@ -153,6 +164,7 @@ async function iniciarPedidosSiteUI() {
       },
       (erro) => {
         if (versao !== versaoEscutaPedidosSiteUI) return;
+        pedidosTurnoAtendenteUI = null;
         console.error("Não foi possível acompanhar os pedidos do site:", erro);
         const semPermissao = /(?:^|\/)(permission-denied|unauthenticated)$/.test(erro?.code || "");
         const status = document.getElementById("pedidos-site-status");
@@ -258,9 +270,11 @@ async function renderizarPedidosLocalSiteUI() {
   }
 }
 async function listarVinteMesasPedidoUI() {
-  const snap = await db.collection("mesas").orderBy("numero").get();
+  const docs = await lerDadosMesaAtendenteUI("mesas", () =>
+    db.collection("mesas").orderBy("numero"),
+  );
   const mesas = new Map();
-  for (const doc of snap.docs) {
+  for (const doc of docs) {
     const numero = Number(doc.data().numero);
     if (numero >= 1 && numero <= 20 && !mesas.has(numero))
       mesas.set(numero, { ...doc.data(), id: doc.id });
@@ -306,15 +320,11 @@ async function escolherComandaPedidoLocalSiteUI(pedidoId, mesaId) {
   mesaPedidoLocalAtualUI = mesaId;
   areaPedidoLocalUI.innerHTML = htmlCarregandoUI("Buscando comandas da mesa…");
   try {
-    const mesa = await db.collection("mesas").doc(mesaId).get();
+    const mesa = await lerMesaAtendenteUI(mesaId);
     if (!mesa.exists) throw Error("Mesa não encontrada.");
-    const comandas = await db
-      .collection("comandas")
-      .where("mesa", "==", mesa.data().numero)
-      .where("status", "==", "Aberta")
-      .get();
+    const comandas = await lerComandasMesaAtendenteUI(mesa.data().numero);
     if (consulta !== consultaPedidoLocalUI || !janelaPedidoLocalUI?.open) return;
-    areaPedidoLocalUI.innerHTML = `<h3>Mesa ${mesa.data().numero}</h3><p>Escolha uma comanda ou crie outra para este cliente.</p>${comandas.docs.map((doc) => `<article class="registro-operacao"><strong>${escaparOperacao(doc.data().cliente || "Cliente")}</strong><p>${moedaOperacao(doc.data().valorTotal)}</p><button type="button" onclick="vincularPedidoComandaExistente('${escaparOperacao(pedidoId)}','${escaparOperacao(mesaId)}','${escaparOperacao(doc.id)}')">Vincular nesta comanda</button></article>`).join("")}<button type="button" onclick="vincularPedidoNovaComanda('${escaparOperacao(pedidoId)}','${escaparOperacao(mesaId)}')">Criar comanda com este pedido</button>`;
+    areaPedidoLocalUI.innerHTML = `<h3>Mesa ${mesa.data().numero}</h3><p>Escolha uma comanda ou crie outra para este cliente.</p>${comandas.map((doc) => `<article class="registro-operacao"><strong>${escaparOperacao(doc.data().cliente || "Cliente")}</strong><p>${moedaOperacao(doc.data().valorTotal)}</p><button type="button" onclick="vincularPedidoComandaExistente('${escaparOperacao(pedidoId)}','${escaparOperacao(mesaId)}','${escaparOperacao(doc.id)}')">Vincular nesta comanda</button></article>`).join("")}<button type="button" onclick="vincularPedidoNovaComanda('${escaparOperacao(pedidoId)}','${escaparOperacao(mesaId)}')">Criar comanda com este pedido</button>`;
   } catch (erro) {
     if (consulta === consultaPedidoLocalUI && areaPedidoLocalUI)
       areaPedidoLocalUI.textContent = erro.message;
@@ -351,13 +361,12 @@ async function vincularPedidoLocalTransacaoUI(pedidoId, mesaId, comandaId = null
     ? db.collection("comandas").doc(comandaId)
     : db.collection("comandas").doc();
   const mesaRef = db.collection("mesas").doc(mesaId);
-  const anterior = await pedidoRef.get();
+  const [anterior, vinculoAnterior, filaSnap] = await Promise.all([
+    pedidoRef.get(),
+    db.collection("comandas").where("pedidoOrigemId", "==", pedidoId).limit(1).get(),
+    db.collection("filaCozinha").where("origemId", "==", pedidoId).get(),
+  ]);
   if (!anterior.exists) throw Error("Pedido não encontrado.");
-  const vinculoAnterior = await db
-    .collection("comandas")
-    .where("pedidoOrigemId", "==", pedidoId)
-    .limit(1)
-    .get();
   if (!vinculoAnterior.empty) throw Error("Este pedido já está vinculado a uma comanda.");
   const antes = anterior.data();
   const itensPedido = await prepararItensPedidoParaComanda(
@@ -365,7 +374,6 @@ async function vincularPedidoLocalTransacaoUI(pedidoId, mesaId, comandaId = null
     pedidoId,
     antes.numero || null,
   );
-  const filaSnap = await db.collection("filaCozinha").where("origemId", "==", pedidoId).get();
   const filas = await Promise.all(
     filaSnap.docs
       .filter((d) => d.data().origemColecao === "pedidos")
@@ -568,27 +576,37 @@ async function vincularPedidoLocalTransacaoUI(pedidoId, mesaId, comandaId = null
   });
   return comandaRef.id;
 }
+const vinculosPedidoEmAndamentoUI = new Set();
 async function concluirVinculoPedidoLocalUI(pedidoId, mesaId, comandaId = null) {
-  if (
-    !(await confirmarOperacao(
-      comandaId
-        ? "Adicionar este pedido à comanda escolhida?"
-        : "Criar uma comanda com este pedido?",
-    ))
-  )
-    return;
+  if (vinculosPedidoEmAndamentoUI.has(pedidoId)) return;
+  vinculosPedidoEmAndamentoUI.add(pedidoId);
+  let encerrarCarregamento = () => {};
   try {
+    if (
+      !(await confirmarOperacao(
+        comandaId
+          ? "Adicionar este pedido à comanda escolhida?"
+          : "Criar uma comanda com este pedido?",
+      ))
+    )
+      return;
+    encerrarCarregamento = iniciarCarregamentoUI("Vinculando pedido…");
     const id = await vincularPedidoLocalTransacaoUI(pedidoId, mesaId, comandaId);
+    encerrarCarregamento();
     janelaPedidoLocalUI?.close();
     await abrirComandaVinculadaPedido(mesaId, id);
     avisoOperacao("Pedido vinculado. Confira os itens e libere a produção pela comanda.");
   } catch (erro) {
+    encerrarCarregamento();
     avisoOperacao(erro.message);
+  } finally {
+    vinculosPedidoEmAndamentoUI.delete(pedidoId);
   }
 }
 async function confirmarPagamentoRetiradaAtendenteUI(pedidoId) {
-  await confirmarRecebimentoOperacao(pedidoId);
-  await carregarPedidosRetiradaAtendente();
+  if (await confirmarRecebimentoOperacao(pedidoId)) {
+    await carregarPedidosRetiradaAtendente();
+  }
 }
 document.addEventListener("DOMContentLoaded", iniciarPedidosSiteUI);
 window.addEventListener("pagehide", encerrarPedidosSiteUI);

@@ -18,6 +18,14 @@ const ctx = vm.createContext({
 });
 ctx.window = ctx;
 const fonte = fs.readFileSync("js/app-ui.js", "utf8");
+const atendente = fs.readFileSync("js/atendente.js", "utf8");
+vm.runInContext(
+  atendente.slice(
+    atendente.indexOf("const dadosMesaAtendenteUI"),
+    atendente.indexOf("async function loginAtendente"),
+  ),
+  ctx,
+);
 vm.runInContext(
   fonte.slice(
     fonte.indexOf("const telasAtendenteUI ="),

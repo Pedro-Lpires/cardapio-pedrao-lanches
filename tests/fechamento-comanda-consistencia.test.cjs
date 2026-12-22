@@ -158,6 +158,7 @@ for (const modo of ["normal", "opcional", "online_dinheiro", "somente_online"])
     },
   };
   ctx.itensPagamentoSeparadoAtual = [];
+  ctx.lerComandaNavegacaoAtendenteUI = (id) => ctx.db.collection("comandas").doc(id).get();
   await ctx.abrirFechamentoComanda("c1");
   const resumo = area.innerHTML.replace(/\s+/g, " ");
   assert.match(resumo, /Já quitado:[\s\S]*15\.00/);

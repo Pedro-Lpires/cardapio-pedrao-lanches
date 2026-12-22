@@ -30,10 +30,24 @@ const ref = (p) => ({
   get: async () => snap(p),
   update: async (d) => dados.set(p, { ...dados.get(p), ...structuredClone(d) }),
 });
+const consultasPedidos = [];
 const db = {
-  collection: (c) => ({
+  collection: (c, filtros = []) => ({
     doc: (id) => ref(c + "/" + id),
-    get: async () => ({ docs: [...dados.keys()].filter((p) => p.startsWith(c + "/")).map(snap) }),
+    where: (campo, op, valor) => db.collection(c, [...filtros, { campo, op, valor }]),
+    get: async () => {
+      const docs = [...dados.keys()]
+        .filter((p) => p.startsWith(c + "/"))
+        .filter((p) =>
+          filtros.every(({ campo, op, valor }) => {
+            const atual = dados.get(p)[campo];
+            return op === "==" ? atual === valor : op === ">=" ? atual >= valor : atual < valor;
+          }),
+        )
+        .map(snap);
+      if (c === "pedidos") consultasPedidos.push(docs.map((d) => d.id));
+      return { docs };
+    },
     add: async (d) => {
       const r = ref(c + "/novo" + ++seq);
       dados.set(r.path, structuredClone(d));
@@ -71,6 +85,8 @@ vm.runInContext(
   );
   assert.deepEqual(salvos, [2, 3, 4]);
   assert.equal(dados.get("config/contadorPedidos").ultimoNumero, 999);
+  assert.ok(consultasPedidos.length > 0);
+  assert.ok(consultasPedidos.flat().every((id) => !id.startsWith("ontem")));
   agora = Date.parse("2026-10-19T01:59:00-04:00");
   assert.equal(await ctx.salvarPedidoFirebase({ dataMs: agora }), 5);
   agora = Date.parse("2026-10-19T10:00:00-04:00");

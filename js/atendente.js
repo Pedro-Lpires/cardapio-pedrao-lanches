@@ -34,6 +34,104 @@ let clientePagamentoSeparadoAtual = null;
 let contextoPagamentoSeparadoAtual = null;
 let areaDestinoComandaAtual = null;
 
+const dadosMesaAtendenteUI = {};
+
+function iniciarDadosMesaAtendenteUI() {
+  for (const [colecao, consulta] of [
+    ["mesas", db.collection("mesas").orderBy("numero")],
+    ["comandas", db.collection("comandas").where("status", "==", "Aberta")],
+  ]) {
+    if (dadosMesaAtendenteUI[colecao]) continue;
+    let resolver;
+    const estado = {
+      primeira: new Promise((resolve) => (resolver = resolve)),
+      resolver: () => resolver(null),
+    };
+    dadosMesaAtendenteUI[colecao] = estado;
+    estado.parar = consulta.onSnapshot(
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (dadosMesaAtendenteUI[colecao] !== estado) return;
+        if (snap.metadata?.fromCache) {
+          if (estado.docs !== undefined) estado.docs = null;
+          return;
+        }
+        const atualizarTela = !estado.docs || snap.docChanges().length > 0;
+        estado.docs = snap.docs;
+        resolver(snap.docs);
+        if (!atualizarTela) return;
+        if (colecao === "mesas") {
+          const grade = document.querySelector(
+            "#area-consumo-local:not([hidden]) .mesas-atendente-grade",
+          );
+          if (grade) grade.innerHTML = botoesMesasAtendenteUI(snap.docs);
+        } else {
+          const area = document.getElementById("area-mesa-atendente");
+          const grade = !area?.hidden && area?.querySelector(".mesa-comandas-grade");
+          if (grade)
+            grade.innerHTML = botoesComandasMesaAtendenteUI(
+              snap.docs.filter((doc) => doc.data().mesa === Number(area.dataset.mesaNumero)),
+            );
+        }
+      },
+      () => {
+        if (dadosMesaAtendenteUI[colecao] === estado) delete dadosMesaAtendenteUI[colecao];
+        resolver(null);
+      },
+    );
+  }
+}
+
+function encerrarDadosMesaAtendenteUI() {
+  for (const [colecao, estado] of Object.entries(dadosMesaAtendenteUI)) {
+    delete dadosMesaAtendenteUI[colecao];
+    estado.parar?.();
+    estado.resolver();
+  }
+}
+
+async function lerDadosMesaAtendenteUI(colecao, consulta) {
+  const estado = dadosMesaAtendenteUI[colecao];
+  if (estado?.docs) return estado.docs;
+  if (estado && estado.docs === undefined) {
+    await lerComPrazoUI(estado.primeira);
+    if (estado.docs) return estado.docs;
+  }
+  return (await lerComPrazoUI(consulta().get())).docs;
+}
+
+function lerMesaAtendenteUI(id) {
+  return (
+    dadosMesaAtendenteUI.mesas?.docs?.find((doc) => doc.id === id) ||
+    lerComPrazoUI(db.collection("mesas").doc(id).get())
+  );
+}
+
+async function lerMesaPeloNumeroAtendenteUI(numero) {
+  numero = Number(numero);
+  const existente = dadosMesaAtendenteUI.mesas?.docs?.find((doc) => doc.data().numero === numero);
+  if (existente) return existente;
+  const snap = await lerComPrazoUI(
+    db.collection("mesas").where("numero", "==", numero).limit(1).get(),
+  );
+  return snap.docs[0];
+}
+
+function lerComandaNavegacaoAtendenteUI(id) {
+  return (
+    dadosMesaAtendenteUI.comandas?.docs?.find((doc) => doc.id === id) ||
+    lerComPrazoUI(db.collection("comandas").doc(id).get())
+  );
+}
+
+function lerComandasMesaAtendenteUI(numero) {
+  const docs = dadosMesaAtendenteUI.comandas?.docs;
+  if (docs) return docs.filter((doc) => doc.data().mesa === numero);
+  return lerComPrazoUI(
+    db.collection("comandas").where("mesa", "==", numero).where("status", "==", "Aberta").get(),
+  ).then((snap) => snap.docs);
+}
+
 async function loginAtendente() {
   const codigo = document.getElementById("codigo-atendente").value.trim();
   if (typeof acessoEquipeDisponivelUI === "function" && (await acessoEquipeDisponivelUI())) {
@@ -85,6 +183,8 @@ if (boxNome && nomeAtendente) {
 
 async function logoutAtendente() {
   encerrarListenerChamadosMesaAtendente();
+  encerrarDadosMesaAtendenteUI();
+  if (typeof encerrarPedidosSiteUI === "function") encerrarPedidosSiteUI();
   localStorage.removeItem("funcionarioSalvoPedrao");
   sessionStorage.removeItem("cozinhaAcessoPedrao");
   localStorage.removeItem("cozinhaAcessoPedrao");
@@ -576,14 +676,18 @@ async function buscarCuponsElegiveisAtendente(valorBase, itens, clienteId = null
     });
   });
 
-  const disponiveis = [];
-  for (const cupom of cupons) {
-    try {
-      await verificarDisponibilidadeCupomOperacao(cupom, cupom.id, clienteId);
-      disponiveis.push(cupom);
-    } catch {}
-  }
-  return disponiveis;
+  return (
+    await Promise.all(
+      cupons.map(async (cupom) => {
+        try {
+          await verificarDisponibilidadeCupomOperacao(cupom, cupom.id, clienteId);
+          return cupom;
+        } catch {
+          return null;
+        }
+      }),
+    )
+  ).filter(Boolean);
 }
 
 async function carregarPedidosRetiradaAtendente() {
@@ -598,12 +702,21 @@ async function carregarPedidosRetiradaAtendente() {
   // BUSCAR PEDIDOS
   // =========================
 
-  const snap = await db.collection("pedidos").where("tipo", "==", "Retirada").get();
+  const docs = (
+    await lerComPrazoUI(
+      db
+        .collection("pedidos")
+        .where("dataMs", ">=", janela.inicioMs)
+        .where("dataMs", "<", janela.fimMs)
+        .get(),
+    )
+  ).docs;
 
   const pedidos = [];
 
-  snap.forEach((doc) => {
+  docs.forEach((doc) => {
     const pedido = doc.data();
+    if (pedido.tipo !== "Retirada") return;
 
     // =========================
     // CANCELADO
@@ -1596,9 +1709,8 @@ async function salvarPedidoRetiradaAtendente() {
         ? await criarPedidoAtendenteBeneficiosUI(pedido)
         : await db.collection("pedidos").add(patchIndiceFinanceiroOperacao({}, pedido));
 
-    await docRef.update({
-      id: docRef.id,
-    });
+    if (typeof criarPedidoAtendenteBeneficiosUI !== "function")
+      await docRef.update({ id: docRef.id });
 
     alert(
       `Pedido #${numeroPedido} criado com sucesso.${pedido.beneficiosConferirPagamento ? " Benefício aplicado: confira a divisão em Editar antes de receber." : ""}`,
@@ -1628,7 +1740,7 @@ async function salvarPedidoRetiradaAtendente() {
       area.innerHTML = "";
     }
 
-    await abrirCentralOperacao("Retirada", docRef.id);
+    await abrirCentralOperacao("Retirada", docRef.id, "pedidos");
   } catch (erro) {
     console.error("Erro ao salvar pedido de retirada:", erro);
 
@@ -1954,9 +2066,8 @@ async function salvarPedidoEntregaAtendente() {
         ? await criarPedidoAtendenteBeneficiosUI(pedido)
         : await db.collection("pedidos").add(patchIndiceFinanceiroOperacao({}, pedido));
 
-    await docRef.update({
-      id: docRef.id,
-    });
+    if (typeof criarPedidoAtendenteBeneficiosUI !== "function")
+      await docRef.update({ id: docRef.id });
 
     alert(
       `Pedido #${numeroPedido} criado com sucesso.${pedido.beneficiosConferirPagamento ? " Benefício aplicado: confira a divisão em Editar antes de receber." : ""}`,
@@ -1984,7 +2095,7 @@ async function salvarPedidoEntregaAtendente() {
       area.innerHTML = "";
     }
 
-    await abrirCentralOperacao("Entrega", docRef.id);
+    await abrirCentralOperacao("Entrega", docRef.id, "pedidos");
   } catch (erro) {
     console.error("Erro ao salvar pedido:", erro);
 
@@ -3526,28 +3637,10 @@ async function abrirComandasAbertas() {
   modoRemoverItem = false;
 
   modoEditarItem = false;
-  const snap = await db.collection("comandas").where("status", "==", "Aberta").get();
-
-  if (snap.empty) {
-    alert("Não existem comandas abertas.");
-
-    return;
-  }
-
-  const comandas = [];
-
-  snap.forEach((doc) => {
-    comandas.push({
-      id: doc.id,
-
-      ...doc.data(),
-    });
-  });
-
-  // =========================
-  // ORDENAR POR MESA
-  // =========================
-
+  const docs = await lerDadosMesaAtendenteUI("comandas", () =>
+    db.collection("comandas").where("status", "==", "Aberta"),
+  );
+  const comandas = docs.map((doc) => ({ ...doc.data(), id: doc.id }));
   comandas.sort((a, b) => Number(a.mesa || 0) - Number(b.mesa || 0));
 
   // =========================
@@ -3562,6 +3655,7 @@ async function abrirComandasAbertas() {
 
     `;
 
+  if (!comandas.length) html += "<p>Nenhuma comanda aberta.</p>";
   comandas.forEach((comanda) => {
     const valorTotal = Number(comanda.valorTotal || 0);
 
@@ -3670,13 +3764,9 @@ async function abrirComandaPelaLista(comandaId, numeroMesa, areaDestinoId) {
   // ENCONTRAR A MESA
   // =========================
 
-  const snapMesa = await db
-    .collection("mesas")
-    .where("numero", "==", Number(numeroMesa))
-    .limit(1)
-    .get();
+  const mesa = await lerMesaPeloNumeroAtendenteUI(numeroMesa);
 
-  if (snapMesa.empty) {
+  if (!mesa) {
     alert("Mesa da comanda não encontrada.");
 
     return;
@@ -3686,7 +3776,7 @@ async function abrirComandaPelaLista(comandaId, numeroMesa, areaDestinoId) {
   // DEFINIR MESA ATUAL
   // =========================
 
-  mesaAbertaAtual = snapMesa.docs[0].id;
+  mesaAbertaAtual = mesa.id;
 
   // =========================
   // DEFINIR ONDE A COMANDA
@@ -3701,7 +3791,9 @@ async function abrirComandaPelaLista(comandaId, numeroMesa, areaDestinoId) {
 
   await abrirComandaVisual(comandaId);
 }
+const atendimentoChamadosEmAndamento = new Set();
 async function atenderChamadoMesa(chamadoId) {
+  if (atendimentoChamadosEmAndamento.has(chamadoId)) return;
   const chamado = chamadosMesaAbertosAtendente.find((chamado) => chamado.id === chamadoId);
 
   if (!chamado) {
@@ -3710,26 +3802,20 @@ async function atenderChamadoMesa(chamadoId) {
     return;
   }
 
-  const confirmar = await confirmarOperacao(`Atender o chamado da Mesa ${chamado.mesaNumero}?`);
-
-  if (!confirmar) {
-    return;
-  }
-
-  const atendenteId = localStorage.getItem("atendenteId");
-
-  const atendenteNome = localStorage.getItem("atendenteNome");
-
+  atendimentoChamadosEmAndamento.add(chamadoId);
+  let encerrarCarregamento = () => {};
   try {
+    if (!(await confirmarOperacao(`Atender o chamado da Mesa ${chamado.mesaNumero}?`))) return;
+    encerrarCarregamento = iniciarCarregamentoUI("Marcando chamado como atendido…");
     await db
       .collection("chamadosMesa")
       .doc(chamadoId)
       .update({
         status: "atendido",
 
-        atendenteId: atendenteId || "",
+        atendenteId: localStorage.getItem("atendenteId") || "",
 
-        atendenteNome: atendenteNome || "Atendente",
+        atendenteNome: localStorage.getItem("atendenteNome") || "Atendente",
 
         atendidoEm: new Date().toISOString(),
 
@@ -3741,9 +3827,12 @@ async function atenderChamadoMesa(chamadoId) {
     // status deixou de ser "aberto"
     // e atualizará tudo sozinho.
   } catch (erro) {
+    encerrarCarregamento();
     console.error("Erro ao atender chamado:", erro);
-
-    alert("Não foi possível atender o chamado.");
+    avisoOperacao("Não foi possível atender o chamado.");
+  } finally {
+    encerrarCarregamento();
+    atendimentoChamadosEmAndamento.delete(chamadoId);
   }
 }
 
@@ -3751,8 +3840,8 @@ async function abrirMesaAtendente(mesaId) {
   mesaAbertaAtual = mesaId;
   areaDestinoComandaAtual = null;
 
-  const doc = await db.collection("mesas").doc(mesaId).get();
-
+  const doc = await lerMesaAtendenteUI(mesaId);
+  if (!doc.exists) throw new Error("Mesa não encontrada.");
   const mesa = doc.data();
 
   const areaMesa = document.getElementById("area-mesa-atendente");
@@ -3773,31 +3862,7 @@ async function abrirMesaAtendente(mesaId) {
     areaComanda.style.display = "none";
   }
 
-  const snapComandas = await db
-    .collection("comandas")
-    .where("mesa", "==", mesa.numero)
-    .where("status", "==", "Aberta")
-    .get();
-
-  let htmlComandas = "";
-
-  snapComandas.forEach((doc) => {
-    const c = doc.data();
-
-    htmlComandas += `
-
-           <button
-    onclick="
-        abrirComandaVisual(
-            '${doc.id}',
-            null
-        )
-    "
->
-    👤 ${c.cliente}
-</button>
-`;
-  });
+  const comandas = await lerComandasMesaAtendenteUI(mesa.numero);
 
   areaMesa.innerHTML = `
         <div class="mesa-detalhe-conteudo">
@@ -3805,7 +3870,7 @@ async function abrirMesaAtendente(mesaId) {
             Mesa ${mesa.numero}
         </h3>
 
-        <div class="mesa-comandas-grade">${htmlComandas}</div>
+        <div class="mesa-comandas-grade">${botoesComandasMesaAtendenteUI(comandas)}</div>
         <div class="mesa-gestao-acoes">
         <button
             onclick="
@@ -3831,6 +3896,14 @@ async function abrirMesaAtendente(mesaId) {
         </div>
     `;
 }
+function botoesComandasMesaAtendenteUI(docs) {
+  return docs
+    .map(
+      (doc) =>
+        `<button type="button" onclick="abrirComandaVisual('${escaparOperacao(doc.id)}')">👤 ${escaparOperacao(doc.data().cliente || "Cliente")}</button>`,
+    )
+    .join("");
+}
 async function abrirPedidosParaVincularNaMesa(mesaId) {
   const area = document.getElementById("area-mesa-atendente");
 
@@ -3842,7 +3915,10 @@ async function abrirPedidosParaVincularNaMesa(mesaId) {
   // BUSCAR MESA
   // =========================
 
-  const mesaDoc = await db.collection("mesas").doc(mesaId).get();
+  const [mesaDoc, pedidos] = await Promise.all([
+    lerMesaAtendenteUI(mesaId),
+    buscarPedidosLocalSemMesaUI(),
+  ]);
 
   if (!mesaDoc.exists) {
     alert("Mesa não encontrada.");
@@ -3851,8 +3927,6 @@ async function abrirPedidosParaVincularNaMesa(mesaId) {
   }
 
   const mesa = mesaDoc.data();
-
-  const pedidos = await buscarPedidosLocalSemMesaUI();
 
   // =========================
   // MONTAR PEDIDOS
@@ -3972,7 +4046,10 @@ async function escolherDestinoPedidoNaMesa(pedidoId, mesaId) {
   // BUSCAR PEDIDO
   // =========================
 
-  const docPedido = await db.collection("pedidos").doc(pedidoId).get();
+  const [docPedido, mesaDoc] = await Promise.all([
+    lerComPrazoUI(db.collection("pedidos").doc(pedidoId).get()),
+    lerMesaAtendenteUI(mesaId),
+  ]);
 
   if (!docPedido.exists) {
     alert("Pedido não encontrado.");
@@ -3986,8 +4063,6 @@ async function escolherDestinoPedidoNaMesa(pedidoId, mesaId) {
   // BUSCAR MESA
   // =========================
 
-  const mesaDoc = await db.collection("mesas").doc(mesaId).get();
-
   if (!mesaDoc.exists) {
     alert("Mesa não encontrada.");
 
@@ -4000,15 +4075,11 @@ async function escolherDestinoPedidoNaMesa(pedidoId, mesaId) {
   // COMANDAS ABERTAS DA MESA
   // =========================
 
-  const snapComandas = await db
-    .collection("comandas")
-    .where("mesa", "==", mesa.numero)
-    .where("status", "==", "Aberta")
-    .get();
+  const comandas = await lerComandasMesaAtendenteUI(mesa.numero);
 
   let htmlComandas = "";
 
-  snapComandas.forEach((doc) => {
+  comandas.forEach((doc) => {
     const comanda = doc.data();
 
     htmlComandas += `
@@ -4134,29 +4205,34 @@ async function abrirMesaNovaAtendente(numero) {
     alert("Não foi possível abrir a mesa. Tente novamente.");
   }
 }
-async function areaConsumoLocalRecarregar() {
-  const area = document.getElementById("area-consumo-local");
-  if (!area) return;
-  const snap = await db.collection("mesas").orderBy("numero").get();
+function botoesMesasAtendenteUI(docs) {
   const mesas = new Map();
-  snap.forEach((doc) => mesas.set(Number(doc.data().numero), { ...doc.data(), id: doc.id }));
+  docs.forEach((doc) => mesas.set(Number(doc.data().numero), { ...doc.data(), id: doc.id }));
   // Mesas novas são cadastradas somente no primeiro uso, sem alterar as existentes.
   for (let numero = 1; numero <= 20; numero++) {
     if (!mesas.has(numero)) mesas.set(numero, { numero, ocupada: false });
   }
+  return [...mesas.values()]
+    .sort((a, b) => a.numero - b.numero)
+    .map(
+      (mesa) =>
+        `<button type="button" class="mesa-atendente" style="background:${mesa.ocupada ? "#ff8080" : "#90ee90"}" onclick="${mesa.id ? `abrirMesaAtendente('${escaparOperacao(mesa.id)}')` : `abrirMesaNovaAtendente(${mesa.numero})`}">Mesa ${mesa.numero}</button>`,
+    )
+    .join("");
+}
+async function areaConsumoLocalRecarregar() {
+  const area = document.getElementById("area-consumo-local");
+  if (!area) return;
+  const docs = await lerDadosMesaAtendenteUI("mesas", () =>
+    db.collection("mesas").orderBy("numero"),
+  );
   area.innerHTML =
     '<div class="mesas-limpeza-acoes-ui"><button type="button" class="mesas-limpar-ui" onclick="limparTodasMesasAtendente()">Limpar todas as mesas</button><button type="button" data-desocupar-mesa ' +
     (typeof modoMesaAntecipadoAtivoUI !== "undefined" && modoMesaAntecipadoAtivoUI
       ? ""
       : "hidden") +
     ' onclick="abrirSelecaoDesocuparMesaUI()">Desocupar mesa</button></div><div class="mesas-atendente-grade">' +
-    [...mesas.values()]
-      .sort((a, b) => a.numero - b.numero)
-      .map(
-        (mesa) =>
-          `<button type="button" class="mesa-atendente" style="background:${mesa.ocupada ? "#ff8080" : "#90ee90"}" onclick="${mesa.id ? `abrirMesaAtendente('${escaparOperacao(mesa.id)}')` : `abrirMesaNovaAtendente(${mesa.numero})`}">Mesa ${mesa.numero}</button>`,
-      )
-      .join("") +
+    botoesMesasAtendenteUI(docs) +
     "</div>";
   if (typeof montarAtalhoPedidosLocalSiteUI === "function") montarAtalhoPedidosLocalSiteUI(area);
 }
@@ -4167,7 +4243,7 @@ async function adicionarItemComanda(comandaId) {
 async function abrirComandaVisual(comandaId) {
   comandaAbertaAtual = comandaId;
 
-  const docComanda = await db.collection("comandas").doc(comandaId).get();
+  const docComanda = await lerComandaNavegacaoAtendenteUI(comandaId);
 
   if (!docComanda.exists) {
     if (typeof limparHistoricoComandaUI === "function") limparHistoricoComandaUI(comandaId);
@@ -4211,7 +4287,7 @@ async function abrirComandaVisual(comandaId) {
             </div>
             <div class="comanda-item-detalhes">${htmlDetalhes}</div>
             <button type="button" class="comanda-item-acao" data-acao-comanda="editar" ${modoEditarItem ? "" : "hidden"} onclick="editarItemComanda('${comandaId}', ${index})">Editar</button>
-            <button type="button" class="comanda-item-acao" data-acao-comanda="remover" ${modoRemoverItem ? "" : "hidden"} onclick="removerItemComanda('${comandaId}', ${index})">Remover</button>
+            <button type="button" class="comanda-item-acao" data-acao-comanda="remover" data-assinatura-item="${escaparOperacao(serializarOperacao(item))}" ${modoRemoverItem ? "" : "hidden"} onclick="removerItemComanda('${comandaId}', ${index}, this.dataset.assinaturaItem)">Remover</button>
           </div>`;
       })
       .join("");
@@ -4388,6 +4464,11 @@ async function abrirBuscaProdutos(comandaId) {
     area.dataset.buscaAtivaUi = "";
   }
 
+  void Promise.allSettled([
+    buscarCatalogoProdutosAtendenteUI(),
+    programacaoAtendenteUI(),
+    buscarAdicionaisPainelUI(),
+  ]);
   area.style.display = "block";
 
   area.innerHTML = `
@@ -4639,37 +4720,46 @@ async function confirmarProdutoComanda(comandaId, produtoId) {
 
   abrirComandaVisual(comandaId);
 }
-async function removerItemComanda(comandaId, indiceItem) {
-  const confirmar = await confirmarOperacao("Remover item?");
-
-  if (!confirmar) return;
-
-  const docComanda = await db.collection("comandas").doc(comandaId).get();
-
-  const comanda = docComanda.data();
-
-  const itens = comanda.itens || [];
-
-  const itemRemovido = itens[indiceItem];
-
-  const pedidoOrigemId = itemRemovido?.pedidoOrigemId || null;
-
-  itens.splice(indiceItem, 1);
-
-  const novoTotal = itens.reduce((total, item) => total + Number(item.subtotal || 0), 0);
-
-  await db.collection("comandas").doc(comandaId).update({
-    itens,
-
-    valorTotal: novoTotal,
-  });
-  if (pedidoOrigemId) {
-    await sincronizarPedidoOrigemDaComanda(comandaId, pedidoOrigemId);
+const remocoesItemComandaEmAndamento = new Set();
+async function removerItemComanda(comandaId, indiceItem, assinaturaItem) {
+  if (remocoesItemComandaEmAndamento.has(comandaId)) return;
+  remocoesItemComandaEmAndamento.add(comandaId);
+  let encerrarCarregamento = () => {};
+  let removido = false;
+  try {
+    if (!(await confirmarOperacao("Remover item?"))) return;
+    encerrarCarregamento = iniciarCarregamentoUI("Removendo item…");
+    const ref = db.collection("comandas").doc(comandaId);
+    await db.runTransaction(async (t) => {
+      const comanda = await t.get(ref);
+      if (!comanda.exists || comanda.data().status !== "Aberta")
+        throw Error("Esta comanda já foi fechada ou cancelada.");
+      const itens = [...(comanda.data().itens || [])];
+      const item = itens[indiceItem];
+      if (!item || serializarOperacao(item) !== assinaturaItem)
+        throw Error("Os itens da comanda mudaram. Confira a lista antes de remover.");
+      const pedidoId = item.pedidoOrigemId;
+      const pedidoRef = pedidoId ? db.collection("pedidos").doc(pedidoId) : null;
+      const pedido = pedidoRef ? await t.get(pedidoRef) : null;
+      itens.splice(indiceItem, 1);
+      t.update(ref, {
+        itens,
+        valorTotal: itens.reduce((total, atual) => total + Number(atual.subtotal || 0), 0),
+      });
+      if (pedido?.exists) t.update(pedidoRef, dadosPedidoOrigemDaComandaUI(itens, pedidoId));
+    });
+    removido = true;
+    modoRemoverItem = false;
+    await abrirComandaVisual(comandaId);
+  } catch (erro) {
+    encerrarCarregamento();
+    avisoOperacao(
+      removido ? "Item removido. Reabra a comanda para atualizar a tela." : erro.message,
+    );
+  } finally {
+    encerrarCarregamento();
+    remocoesItemComandaEmAndamento.delete(comandaId);
   }
-
-  modoRemoverItem = false;
-
-  abrirComandaVisual(comandaId);
 }
 function ativarRemoverItens(comandaId) {
   modoRemoverItem = !modoRemoverItem;
@@ -4681,7 +4771,7 @@ function ativarRemoverItens(comandaId) {
   atualizarAcoesItensComandaUI();
 }
 async function editarItemComanda(comandaId, index) {
-  const docComanda = await db.collection("comandas").doc(comandaId).get();
+  const docComanda = await lerComandaNavegacaoAtendenteUI(comandaId);
 
   if (!docComanda.exists) {
     alert("Comanda não encontrada.");
@@ -4992,32 +5082,75 @@ async function editarComboComanda(comandaId, index, item) {
 
   atualizarPrecoComboPersonalizado();
 }
-async function cancelarComandaAtendente(comandaId) {
-  const doc = await db.collection("comandas").doc(comandaId).get();
-  if (!doc.exists) return alert("Comanda não encontrada.");
-  if (doc.data().status !== "Aberta") return alert("Esta comanda não está aberta.");
-  const temPagamento = (doc.data().pagamentos || []).length > 0;
-  const confirmou = await confirmarOperacao(
-    "Cancelar esta comanda sem finalizar a venda? Os itens pendentes sairão da cozinha." +
-      (temPagamento
-        ? " Atenção: há pagamento registrado. Você pode cancelar; os pagamentos já registrados permanecerão no histórico."
-        : ""),
-  );
-  if (!confirmou) return;
+const cancelamentosComandaAtendenteUI = new Set();
+
+async function cancelarComandaAtendente(comandaId, botao) {
+  if (cancelamentosComandaAtendenteUI.has(comandaId)) return;
+  cancelamentosComandaAtendenteUI.add(comandaId);
+  const textoOriginal = botao?.textContent;
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = "Conferindo comanda…";
+    botao.setAttribute("aria-busy", "true");
+  }
+  let encerrarProgresso;
+  let cancelada = false;
   try {
+    const doc = await lerComandaNavegacaoAtendenteUI(comandaId);
+    if (!doc.exists) throw Error("Comanda não encontrada.");
+    const { status, pagamentos = [] } = doc.data();
+    if (status !== "Aberta") throw Error("Esta comanda não está aberta.");
+    const temPagamento = (pagamentos || []).length > 0;
+    const confirmou = await confirmarOperacao(
+      "Cancelar esta comanda sem finalizar a venda? Os itens pendentes sairão da cozinha." +
+        (temPagamento ? " Os pagamentos já registrados permanecerão no histórico." : ""),
+    );
+    if (!confirmou) return;
+
     const mesaId = mesaAbertaAtual;
-    await cancelarComandasMesasOperacao({ comandaId, pagamentosConfirmados: temPagamento });
+    if (botao) botao.textContent = "Cancelando comanda…";
+    encerrarProgresso = iniciarCarregamentoUI("Cancelando comanda…");
+    await cancelarComandasMesasOperacao({
+      comandaId,
+      pagamentosConfirmados: temPagamento,
+      comandaConferida: doc,
+    });
+    cancelada = true;
     modoRemoverItem = false;
     modoEditarItem = false;
     itemComandaEmEdicao = null;
     selecaoPagamentoSeparado = [];
     comandaAbertaAtual = null;
     if (typeof limparHistoricoComandaUI === "function") limparHistoricoComandaUI(comandaId);
-    await areaConsumoLocalRecarregar();
     if (mesaId) await abrirMesaAtendente(mesaId);
     else await abrirConsumoLocal();
+    encerrarProgresso();
+    const area = document.getElementById(mesaId ? "area-mesa-atendente" : "area-consumo-local");
+    if (area && !area.hidden) {
+      const aviso = document.createElement("p");
+      aviso.setAttribute("role", "status");
+      aviso.textContent = "✓ Comanda cancelada.";
+      const nav = area.querySelector(".ui-navegacao");
+      if (nav) nav.after(aviso);
+      else area.prepend(aviso);
+    } else {
+      avisoOperacao("Comanda cancelada. Reabra a mesa para atualizar a tela.");
+    }
   } catch (erro) {
-    alert("Não foi possível cancelar: " + erro.message);
+    encerrarProgresso?.();
+    avisoOperacao(
+      cancelada
+        ? "Comanda cancelada. Reabra a mesa para atualizar a tela."
+        : "Não foi possível cancelar a comanda. " + erro.message,
+    );
+  } finally {
+    encerrarProgresso?.();
+    cancelamentosComandaAtendenteUI.delete(comandaId);
+    if (botao) {
+      botao.disabled = cancelada;
+      botao.textContent = textoOriginal;
+      botao.removeAttribute("aria-busy");
+    }
   }
 }
 async function calcularFidelidadeComandaAtendente(comanda) {
@@ -5095,6 +5228,49 @@ async function buscarCuponsGeraisElegiveisAtendente(valorBase) {
 
   return cupons;
 }
+async function abrirCuponsPagamentoJuntoUI(comandaId) {
+  const lista = document.querySelector("#cupons-disponiveis-pagamento-ui [data-lista-cupons]");
+  if (!lista) return;
+  alternarCuponsPagamentoUI();
+  if (lista.dataset.estado === "carregando" || lista.dataset.estado === "pronto") return;
+  lista.dataset.estado = "carregando";
+  lista.innerHTML = htmlCarregandoUI("Buscando cupons…");
+  try {
+    const doc = await lerComandaNavegacaoAtendenteUI(comandaId);
+    if (!doc.exists || doc.data().status !== "Aberta") throw Error("Comanda indisponível.");
+    const comanda = doc.data();
+    const cupons = await lerComPrazoUI(
+      buscarCuponsElegiveisAtendente(
+        comanda.valorTotal,
+        comanda.itens || [],
+        comanda.clienteId || null,
+      ),
+    );
+    if (!lista.isConnected) return;
+    cuponsPagamentoAtendenteAtuais = cupons;
+    lista.dataset.estado = "pronto";
+    lista.innerHTML =
+      cupons
+        .map(
+          (cupom) => `
+      <div class="cupom-atendente-opcao" style="padding:10px;margin-bottom:10px;border:1px solid #444;border-radius:8px">
+        <strong>🎟 ${escaparOperacao(cupom.codigo)}</strong>
+        <p>${escaparOperacao(cupom.nome || "")}</p>
+        <p>Desconto nesta compra: ${moedaOperacao(cupom.descontoCalculado)}</p>
+        <p>${cupom.temPedidoMinimo ? "Mínimo " + moedaOperacao(cupom.pedidoMinimo) : "Sem valor mínimo"}</p>
+        <button type="button" data-cupom="${escaparOperacao(cupom.id)}">Usar este cupom</button>
+      </div>
+    `,
+        )
+        .join("") || "<p>Nenhum cupom disponível para esta compra.</p>";
+    lista.querySelectorAll("[data-cupom]").forEach((botao) => {
+      botao.onclick = () => selecionarCupomPagamentoAtendente(botao.dataset.cupom, comandaId);
+    });
+  } catch (erro) {
+    delete lista.dataset.estado;
+    lista.textContent = erro.message + " Feche a janela e tente novamente.";
+  }
+}
 async function selecionarCupomPagamentoAtendente(cupomId, comandaId) {
   const cupom = cuponsPagamentoAtendenteAtuais.find((item) => item.id === cupomId);
 
@@ -5105,12 +5281,12 @@ async function selecionarCupomPagamentoAtendente(cupomId, comandaId) {
   }
 
   cupomPagamentoAtendenteAtual = cupom;
-
+  document.getElementById("cupons-disponiveis-pagamento-ui")?.closest("dialog")?.close();
   await abrirPagamentoTudoJunto(comandaId, true);
 }
 async function removerCupomPagamentoAtendente(comandaId) {
   cupomPagamentoAtendenteAtual = null;
-
+  document.getElementById("cupons-disponiveis-pagamento-ui")?.closest("dialog")?.close();
   await abrirPagamentoTudoJunto(comandaId, true);
 }
 
@@ -5121,7 +5297,7 @@ async function abrirFechamentoComanda(comandaId) {
     return;
   }
 
-  const docComanda = await db.collection("comandas").doc(comandaId).get();
+  const docComanda = await lerComandaNavegacaoAtendenteUI(comandaId);
 
   if (!docComanda.exists) {
     alert("Comanda não encontrada.");
@@ -5319,7 +5495,7 @@ async function abrirPagamentoTudoJunto(comandaId, preservarCupom = false) {
 
   if (!area) return;
 
-  const docComanda = await db.collection("comandas").doc(comandaId).get();
+  const docComanda = await lerComandaNavegacaoAtendenteUI(comandaId);
 
   if (!docComanda.exists) return;
 
@@ -5347,27 +5523,15 @@ async function abrirPagamentoTudoJunto(comandaId, preservarCupom = false) {
   }
 
   // =========================
-  // CUPONS DISPONÍVEIS
-  // =========================
-
-  cuponsPagamentoAtendenteAtuais = await buscarCuponsElegiveisAtendente(
-    valorOriginal,
-
-    comanda.itens || [],
-    comanda.clienteId || null,
-  );
-
-  // =========================
-  // MANTER CUPOM SELECIONADO
-  // APÓS RECALCULAR A TELA
-  // =========================
-
+  // Revalida apenas o cupom escolhido. A lista abre sob demanda.
   if (cupomPagamentoAtendenteAtual) {
-    const cupomAtualizado = cuponsPagamentoAtendenteAtuais.find(
-      (cupom) => cupom.id === cupomPagamentoAtendenteAtual.id,
+    const [cupom] = await buscarCuponsElegiveisAtendente(
+      valorOriginal,
+      comanda.itens || [],
+      comanda.clienteId || null,
+      cupomPagamentoAtendenteAtual.id,
     );
-
-    cupomPagamentoAtendenteAtual = cupomAtualizado || null;
+    cupomPagamentoAtendenteAtual = cupom || null;
   }
 
   // =========================
@@ -5407,85 +5571,7 @@ async function abrirPagamentoTudoJunto(comandaId, preservarCupom = false) {
     0,
   );
 
-  let htmlCupons = `
-
-
-
-`;
-
-  if (cuponsPagamentoAtendenteAtuais.length === 0) {
-    htmlCupons += `
-
-        <p>
-            Nenhum cupom disponível
-            para esta compra.
-        </p>
-
-    `;
-  } else {
-    cuponsPagamentoAtendenteAtuais.forEach((cupom) => {
-      const textoDesconto = `Desconto nesta compra: R$ ${Number(
-        cupom.descontoCalculado || 0,
-      ).toFixed(2)}`;
-
-      let textoMinimo = "Sem valor mínimo";
-
-      if (cupom.temPedidoMinimo === true) {
-        textoMinimo = `Mínimo: R$ ${Number(cupom.pedidoMinimo || 0).toFixed(2)}`;
-      }
-
-      htmlCupons += `
-
-                    <div
-                        id="cupom-atendente-${cupom.id}"
-                        class="cupom-atendente-opcao"
-                        style="
-                            padding:10px;
-                            margin-bottom:10px;
-                            border:1px solid #444;
-                            border-radius:8px;
-                        "
-                    >
-
-                        <strong>
-                            🎟 ${cupom.codigo}
-                        </strong>
-
-                        <br>
-
-                        ${cupom.nome || ""}
-
-                        <br>
-
-                        <strong>
-                            ${textoDesconto}
-                        </strong>
-
-                        <br>
-
-                        <small>
-                            ${textoMinimo}
-                        </small>
-
-                        <br><br>
-
-                        <button
-                            type="button"
-                          onclick="
-    selecionarCupomPagamentoAtendente(
-        '${cupom.id}',
-        '${comandaId}'
-    )
-"
-                        >
-                            Usar este cupom
-                        </button>
-
-                    </div>
-
-                `;
-    });
-  }
+  let htmlCupons = "<div data-lista-cupons></div>";
 
   if (cupomPagamentoAtendenteAtual) {
     htmlCupons += `
@@ -5621,7 +5707,7 @@ ${
 <hr>
 
 
-<button type="button" class="cupons-pagamento-abrir-ui" aria-expanded="false" onclick="alternarCuponsPagamentoUI()">Cupons disponíveis</button><div id="cupons-disponiveis-pagamento-ui" style="display:none">${htmlCupons}</div>
+<button type="button" class="cupons-pagamento-abrir-ui" aria-expanded="false" onclick="abrirCuponsPagamentoJuntoUI('${escaparOperacao(comandaId)}')">Cupons disponíveis</button><div id="cupons-disponiveis-pagamento-ui" style="display:none">${htmlCupons}</div>
 
 
 <hr>
@@ -6343,7 +6429,7 @@ async function abrirPagamentoSeparado(comandaId) {
   // BUSCAR COMANDA
   // =========================
 
-  const docComanda = await db.collection("comandas").doc(comandaId).get();
+  const docComanda = await lerComandaNavegacaoAtendenteUI(comandaId);
 
   if (!docComanda.exists) {
     alert("Comanda não encontrada.");
@@ -8181,9 +8267,11 @@ async function montarEscutaChamadosMesaAtendente() {
   )
     return;
   tentarNovamenteChamadosMesaAtendente();
+  iniciarDadosMesaAtendenteUI();
 }
 document.addEventListener("DOMContentLoaded", montarEscutaChamadosMesaAtendente);
 window.addEventListener("pagehide", encerrarListenerChamadosMesaAtendente);
+window.addEventListener("pagehide", encerrarDadosMesaAtendenteUI);
 window.addEventListener("pageshow", (evento) => {
   if (evento.persisted) montarEscutaChamadosMesaAtendente();
 });

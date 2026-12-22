@@ -894,7 +894,8 @@
         await r.set(d);
         return r;
       },
-      onSnapshot: (fn) => {
+      onSnapshot: (opcoes, callback) => {
+        const fn = typeof opcoes === "function" ? opcoes : callback;
         const o = { path, filtros, fn };
         ouvintes.push(o);
         const emitir = () => fn(snapshot(path, filtros));

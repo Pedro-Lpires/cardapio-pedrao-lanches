@@ -26,6 +26,7 @@ const ctx = vm.createContext({
   atualizarTodosStatusLanchesCombo() {},
 });
 const fonte = fs.readFileSync("js/atendente.js", "utf8");
+ctx.lerComandaNavegacaoAtendenteUI = (id) => ctx.db.collection("comandas").doc(id).get();
 for (const nome of [
   "editarItemComanda",
   "editarProdutoNormalComanda",

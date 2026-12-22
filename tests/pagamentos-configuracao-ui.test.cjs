@@ -92,6 +92,49 @@ function conferirModos(box) {
   conferirModos(semLoja.box);
   assert.match(semLoja.box.innerHTML, /Não foi possível carregar os modos salvos/);
   assert.match(semLoja.box.innerHTML, /type="submit" disabled/);
+  const pendente = montar({});
+  const atributos = new Map();
+  const nos = new Map([
+    ["form", {}],
+    [
+      'button[type="submit"]',
+      {
+        setAttribute: (nome, valor) => atributos.set(nome, valor),
+        removeAttribute: (nome) => atributos.delete(nome),
+      },
+    ],
+    ["[data-forma]", { value: "Dinheiro" }],
+    ["[data-valor]", { value: "25" }],
+    ["[data-dinheiro]", {}],
+    ["[data-outra]", {}],
+    ["[data-status]", {}],
+  ]);
+  pendente.box.querySelector = (s) => nos.get(s);
+  pendente.ctx.moedaOperacao = String;
+  pendente.ctx.chavePagamentoOnlineUI = () => "chave-teste";
+  let finalizar;
+  let envios = 0;
+  pendente.ctx.chamarPagamentoOnlineUI = () => {
+    envios++;
+    return new Promise((resolve) => (finalizar = resolve));
+  };
+  pendente.ctx.abrirRecebimentoAntecipadoUI({
+    pedidoId: "pedido",
+    saldo: 25,
+    total: 25,
+    itens: [],
+  });
+  const formBalcao = nos.get("form");
+  const botaoBalcao = nos.get('button[type="submit"]');
+  const confirmar = formBalcao.onsubmit({ preventDefault() {} });
+  assert.equal(botaoBalcao.disabled, true);
+  assert.equal(atributos.get("aria-busy"), "true");
+  assert.match(nos.get("[data-status]").textContent, /Registrando recebimento/);
+  await formBalcao.onsubmit({ preventDefault() {} });
+  assert.equal(envios, 1);
+  finalizar({ pedido: { quitado: true } });
+  await confirmar;
+  assert.match(pendente.box.innerHTML, /Recebimento confirmado/);
   console.log(
     "PASS: modos visíveis com Live Server, resposta HTML, falha de rede e PagBank ausente; escolhas salvas preservadas e ativação bloqueada quando indisponível.",
   );

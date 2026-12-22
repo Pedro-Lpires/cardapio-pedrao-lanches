@@ -471,9 +471,30 @@ async function resgatarRaspadinha(codigo, clienteId, referencia = "") {
   });
 }
 async function comprasParaResgateRaspadinha(r) {
+  const colecoes = ["pedidos", "comandas"];
+  const agora = Date.now();
+  const criadoEm = Number(r.criadoEm);
+  let compras;
+  if (
+    typeof consultarPeriodoIndiceFinanceiroUI === "function" &&
+    criadoEm > 0 &&
+    criadoEm <= agora &&
+    agora - criadoEm < 365 * 86400000
+  ) {
+    try {
+      compras = await consultarPeriodoIndiceFinanceiroUI(db, {
+        inicio: janelaOperacionalOperacao(criadoEm).inicio,
+        fim: janelaOperacionalOperacao(agora).fim,
+      });
+    } catch (erro) {
+      if (!erro.preparacaoFinanceiro && !/(?:^|\/)permission-denied$/.test(erro.code || ""))
+        throw erro;
+    }
+  }
+  compras ||= await Promise.all(colecoes.map((colecao) => db.collection(colecao).get()));
   const opcoes = [];
-  for (const colecao of ["pedidos", "comandas"]) {
-    const s = await db.collection(colecao).get();
+  for (const [indice, s] of compras.entries()) {
+    const colecao = colecoes[indice];
     for (const d of s.docs) {
       const c = comprasRaspadinha(colecao, d.id, d.data()).find((c) => c.clienteId === r.clienteId);
       if (
@@ -533,8 +554,10 @@ async function abrirResgateRaspadinha(somenteConsultar = false) {
       }
       const compras = await comprasParaResgateRaspadinha(r);
       resultado.innerHTML = `<h3>${escaparOperacao(r.premio)}</h3><p>${escaparOperacao(r.clienteNome)} · ${escaparOperacao(r.codigo)}</p><p>Mínimo da nova compra: ${moedaOperacao(r.minimoResgate)} · Válida até ${new Date(r.expiraEm).toLocaleDateString("pt-BR")}</p><p class="raspa-termos">${escaparOperacao(r.termos)}</p><label>Nova compra confirmada<select id="raspa-referencia"><option value="">Selecione a compra</option>${compras.map((c) => `<option value="${escaparOperacao(c.valor)}">${escaparOperacao(c.texto)}</option>`).join("")}</select></label><label class="raspa-confirmacao-ui"><input id="raspa-conferido" type="checkbox"><span>Conferi a compra mínima e os termos</span></label><button id="raspa-usar" type="button" disabled>Confirmar entrega do prêmio</button>`;
+      let entregando = false;
       const atualizarConfirmacao = () => {
         resultado.querySelector("#raspa-usar").disabled =
+          entregando ||
           !resultado.querySelector("#raspa-conferido").checked ||
           !resultado.querySelector("#raspa-referencia").value;
       };
@@ -549,7 +572,12 @@ async function abrirResgateRaspadinha(somenteConsultar = false) {
       }
       resultado.querySelector("#raspa-usar").onclick = async () => {
         const b = resultado.querySelector("#raspa-usar");
-        b.disabled = true;
+        if (b.disabled || entregando || consultar.disabled) return;
+        entregando = true;
+        atualizarConfirmacao();
+        b.textContent = "Registrando entrega…";
+        consultar.disabled = true;
+        const encerrarCarregamento = iniciarCarregamentoUI("Registrando entrega do prêmio…");
         try {
           const premio = await resgatarRaspadinha(
             codigo,
@@ -558,7 +586,15 @@ async function abrirResgateRaspadinha(somenteConsultar = false) {
           );
           resultado.innerHTML = `<div class="raspa-entrega-sucesso-ui" role="status"><span aria-hidden="true">✓</span><div><strong>Prêmio entregue</strong><p>${escaparOperacao(premio)}</p></div></div>`;
         } catch (err) {
-          resultado.textContent = err.message;
+          avisoOperacao(err.message);
+        } finally {
+          encerrarCarregamento();
+          entregando = false;
+          consultar.disabled = false;
+          if (b.isConnected) {
+            b.textContent = "Confirmar entrega do prêmio";
+            atualizarConfirmacao();
+          }
         }
       };
     } catch (err) {

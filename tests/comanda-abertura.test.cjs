@@ -18,6 +18,7 @@ const ctx = vm.createContext({
   modoEditarItem: false,
   modoRemoverItem: false,
   escaparOperacao: String,
+  lerComPrazoUI: (p) => p,
   db: {
     collection: () => ({
       doc: () => ({ get: async () => ({ exists: true, data: () => comanda }) }),
@@ -44,6 +45,13 @@ vm.runInContext(
   ctx,
 );
 const fonte = fs.readFileSync("js/atendente.js", "utf8");
+vm.runInContext(
+  fonte.slice(
+    fonte.indexOf("const dadosMesaAtendenteUI"),
+    fonte.indexOf("async function loginAtendente"),
+  ),
+  ctx,
+);
 vm.runInContext(
   fonte.slice(
     fonte.indexOf("async function abrirComandaVisual("),

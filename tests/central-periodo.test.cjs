@@ -23,12 +23,11 @@ const ctx = vm.createContext({
       return {
         where(ch, op, v) {
           consultas.push({ c, ch, op, v });
-          return {
-            get: async () => ({
-              docs: c === "pedidos" ? [{ id: "antes-limpeza", data: () => pedido }] : [],
-            }),
-          };
+          return this;
         },
+        get: async () => ({
+          docs: c === "pedidos" ? [{ id: "antes-limpeza", data: () => pedido }] : [],
+        }),
       };
     },
   },
@@ -61,6 +60,46 @@ ctx.acoesRegistroUI = () => "";
     dia,
     "Atendente consulta o período, nunca o corte da chapa",
   );
+  assert.equal(consultas.find((x) => x.c === "pedidos" && x.op === "<")?.v, dia + 86400000);
+  consultas.length = 0;
+  ctx.obterPedidosTurnoAtendenteUI = ({ inicio }) => {
+    assert.equal(inicio, dia);
+    return [{ id: "live", data: () => ({ ...pedido, nome: "Pedido da escuta" }) }];
+  };
+  ctx.lerDadosMesaAtendenteUI = async (colecao) => {
+    assert.equal(colecao, "comandas");
+    return [];
+  };
+  await ctx.carregarCentralOperacao({ reutilizarEscutas: true });
+  assert.equal(
+    consultas.length,
+    0,
+    "Navegação não consulta quando as duas escutas já entregaram os dados",
+  );
+  assert.match(campos["registros-operacao"].innerHTML, /Pedido da escuta/);
+  const avisos = [];
+  let gravacoes = 0;
+  let confirmarGravacao;
+  const gravando = new Promise((resolver) => (confirmarGravacao = resolver));
+  ctx.iniciarCarregamentoUI = (mensagem) => {
+    avisos.push(mensagem);
+    return () => {};
+  };
+  ctx.confirmarOperacao = async () => true;
+  ctx.registrarRecebimentoPedidoOperacao = () => {
+    gravacoes++;
+    return gravando;
+  };
+  const receber = ctx.confirmarRecebimentoOperacao("live");
+  assert.equal(await ctx.confirmarRecebimentoOperacao("live"), false);
+  assert.deepEqual(avisos, ["Registrando recebimento…"]);
+  assert.equal(gravacoes, 1);
+  confirmarGravacao({ valorPago: 30, pagamentoConfirmado: true });
+  assert.equal(await receber, true);
+  assert.equal(consultas.length, 0);
+  assert.match(campos["registros-operacao"].innerHTML, /Pagamento recebido/);
+  await ctx.carregarCentralOperacao();
+  assert.equal(consultas.length, 3, "Atualizar explicitamente mantém a consulta direta");
   assert.match(campos["registros-operacao"].innerHTML, /Fora da nossa área/);
   assert(!ctx.avisoDistanciaEntregaOperacao({ ...pedido, distanciaKm: 10 }));
   assert.match(ctx.avisoDistanciaEntregaOperacao({ ...pedido, distanciaKm: 12 }), /Percurso longo/);
