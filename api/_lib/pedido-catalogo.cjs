@@ -1,6 +1,12 @@
 /* Reconstrói a compra com o catálogo do servidor. Nunca usa preços ou nomes enviados como autoridade. */
 const { ErroRecuperacao } = require("./recuperacao-acesso.cjs");
-const { precoAdicionalProdutoLojaUI, produtoNoCardapioLojaUI } = require("../../js/loja-regras.js");
+const {
+  precoAdicionalProdutoLojaUI,
+  produtoNoCardapioLojaUI,
+  varianteNoCardapioLojaUI,
+  variantesCarneLojaUI,
+  chaveCarneLojaUI,
+} = require("../../js/loja-regras.js");
 const normalizar = (v) =>
   String(v || "")
     .normalize("NFD")
@@ -27,18 +33,6 @@ function texto(v, max = 1000) {
 }
 function disponivel(p) {
   return p && p.ativo === true && p.esgotado !== true && p.somenteAtendente !== true;
-}
-function tiposProduto(p) {
-  if (!["lanches", "combos"].includes(p.categoria)) return [];
-  const principal = p.tipoBase === "hamburguer" ? "artesanal" : p.tipoBase;
-  return [
-    ["artesanal", "preco", "Artesanal"],
-    ["industrial", "precoIndustrial", "Industrial"],
-    ["frango", "precoFrango", "Frango"],
-    ["file", "precoFile", "Filé"],
-  ]
-    .filter(([tipo, campo]) => Number(p[campo]) > 0 && (!p.opcoes || p.opcoes[tipo] === true))
-    .sort((a, b) => Number(b[0] === principal) - Number(a[0] === principal));
 }
 function reconstruirItensPedido(
   entradas,
@@ -73,8 +67,14 @@ function reconstruirItensPedido(
   }
   let unidades = 0;
   const quantidadesExistentes = new Map();
-  for (const item of itensExistentes || []) {
-    const id = item.produtoId;
+  for (const item of itensExistentes) {
+    const produto = produtos.find((p) => p.id === item.produtoId);
+    if (!produto) continue;
+    const tipo =
+      chaveCarneLojaUI(item.tipoCarne || item.tipo) ||
+      variantesCarneLojaUI(produto)[0]?.valor ||
+      "";
+    const id = JSON.stringify([item.produtoId, tipo]);
     quantidadesExistentes.set(
       id,
       (quantidadesExistentes.get(id) || 0) + Number(item.quantidade || 0),
@@ -92,19 +92,29 @@ function reconstruirItensPedido(
     if (!disponivel(p))
       throw new ErroRecuperacao(409, "Um item mudou ou não está disponível. Reabra seu carrinho.");
     const quantidade = inteiro(entrada.quantidade ?? entrada.qtd);
-    if (!produtoNoCardapioLojaUI(p, cardapio)) {
-      const saldo = (quantidadesExistentes.get(p.id) || 0) - quantidade;
-      if (saldo < 0)
-        throw new ErroRecuperacao(
-          409,
-          `${p.nome} está fora do cardápio desta noite. Confira o carrinho.`,
-        );
-      quantidadesExistentes.set(p.id, saldo);
-    }
     unidades += quantidade;
     if (unidades > 100)
       throw new ErroRecuperacao(400, "O pedido ultrapassou o limite de unidades. Fale com a loja.");
-    const tipos = tiposProduto(p);
+    const tipos = variantesCarneLojaUI(p);
+    const habilitados = tipos.filter(({ valor }) => varianteNoCardapioLojaUI(p, cardapio, valor));
+    const pedidoTipo = chaveCarneLojaUI(entrada.tipoCarne || entrada.tipo);
+    const escolhido = pedidoTipo
+      ? tipos.find(({ valor }) => valor === pedidoTipo)
+      : habilitados[0] || tipos[0];
+    if (pedidoTipo && tipos.length && !escolhido)
+      throw new ErroRecuperacao(409, "A carne escolhida não está disponível para este item.");
+    if (!varianteNoCardapioLojaUI(p, cardapio, escolhido?.valor)) {
+      const id = JSON.stringify([p.id, escolhido?.valor || ""]);
+      const saldo = (quantidadesExistentes.get(id) || 0) - quantidade;
+      if (saldo < 0)
+        throw new ErroRecuperacao(
+          409,
+          produtoNoCardapioLojaUI(p, cardapio)
+            ? "A carne escolhida está fora do cardápio desta noite. Confira o carrinho."
+            : `${p.nome} está fora do cardápio desta noite. Confira o carrinho.`,
+        );
+      quantidadesExistentes.set(id, saldo);
+    }
     let semPersonalizacao = false;
     if (entrada.bannerId != null) {
       const banner = banners.find((b) => b.id === entrada.bannerId);
@@ -120,10 +130,9 @@ function reconstruirItensPedido(
         );
       semPersonalizacao = true;
     }
-    const pedidoTipo = normalizar(entrada.tipoCarne || entrada.tipo).replace("file mignon", "file");
     if (
       semPersonalizacao &&
-      ((pedidoTipo && pedidoTipo !== tipos[0]?.[0]) ||
+      ((pedidoTipo && pedidoTipo !== (habilitados[0] || tipos[0])?.valor) ||
         entrada.adicionais?.length ||
         entrada.lanchesCombo?.length ||
         texto(entrada.observacao ?? entrada.obs) ||
@@ -131,10 +140,7 @@ function reconstruirItensPedido(
         entrada.molhosPagos?.length)
     )
       throw new ErroRecuperacao(400, "Este destaque vem pronto. Você pode alterar a quantidade.");
-    const escolhido = pedidoTipo ? tipos.find(([tipo]) => tipo === pedidoTipo) : tipos[0];
-    if (pedidoTipo && tipos.length && !escolhido)
-      throw new ErroRecuperacao(409, "A carne escolhida não está disponível para este item.");
-    const precoBase = moeda(escolhido ? p[escolhido[1]] : p.preco);
+    const precoBase = moeda(escolhido?.preco ?? p.preco);
     if (precoBase === 0)
       throw new ErroRecuperacao(409, "O preço deste item precisa ser conferido pela loja.");
     const itemExtras = lerExtras(p, entrada.adicionais);
@@ -147,7 +153,7 @@ function reconstruirItensPedido(
       componentes = Array.isArray(p.comboComponentes)
         ? p.comboComponentes.map((c) => ({
             ...c,
-            ...(c.categoria === "lanches" && escolhido ? { tipoCarne: escolhido[2] } : {}),
+            ...(c.categoria === "lanches" && escolhido ? { tipoCarne: escolhido.nome } : {}),
           }))
         : [];
       qtdLanches = Number(
@@ -223,10 +229,10 @@ function reconstruirItensPedido(
     return {
       produtoId: p.id,
       ...(semPersonalizacao ? { bannerId: entrada.bannerId, semPersonalizacao: true } : {}),
-      nome: p.nome + (escolhido && tipos.length > 1 ? " (" + escolhido[2] + ")" : ""),
+      nome: p.nome + (escolhido && tipos.length > 1 ? " (" + escolhido.nome + ")" : ""),
       categoria: p.categoria,
-      tipo: escolhido?.[0] || "",
-      tipoCarne: escolhido?.[0] || "",
+      tipo: escolhido?.valor || "",
+      tipoCarne: escolhido?.valor || "",
       quantidade,
       precoBase: precoBase / 100,
       precoUnitario: preco,

@@ -34,6 +34,7 @@ vm.runInContext(
   ctx,
 );
 for (const nome of [
+  "turnoCatalogoMesaUI",
   "comboAutoSelecionado",
   "abrirConfiguracaoTodosComboAuto",
   "alterarAdicionalTodosComboAuto",

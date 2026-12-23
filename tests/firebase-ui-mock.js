@@ -60,12 +60,20 @@
   const DataReal = Date;
   const horarioTeste = new DataReal();
   horarioTeste.setHours(20, 0, 0, 0);
+  const horarioAgenda =
+    cenarioFixture === "agenda-variantes"
+      ? DataReal.parse(parametrosFixture.get("horarioAgenda"))
+      : NaN;
   window.Date = class extends DataReal {
     constructor(...args) {
-      super(...(args.length ? args : [horarioTeste.getTime()]));
+      super(
+        ...(args.length
+          ? args
+          : [Number.isFinite(horarioAgenda) ? horarioAgenda : horarioTeste.getTime()]),
+      );
     }
     static now() {
-      return DataReal.now();
+      return Number.isFinite(horarioAgenda) ? horarioAgenda : DataReal.now();
     }
   };
   const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
@@ -384,6 +392,59 @@
   for (let i = 1; i <= 8; i++) docs.get("produtos/combo" + i).comboQtdLanches = 3;
   docs.get("produtos/lanche1").precoIndustrial = 18;
   docs.get("produtos/lanche8").esgotado = true;
+  if (cenarioFixture === "agenda-variantes") {
+    window.open = () => null;
+    Object.assign(docs.get("clientes/" + cliente), {
+      nome: "Cliente Teste",
+      nivelCliente: "Sem nível",
+      fidelidadeAtiva: false,
+      bonusDisponivel: 0,
+      rankMensal: { importadoEm: 1, meses: {} },
+    });
+    const baguncinha = docs.get("produtos/lanche1");
+    Object.assign(baguncinha, {
+      nome: "Baguncinha Teste",
+      tipoBase: "hamburguer",
+      opcoes: { artesanal: true, industrial: true },
+    });
+    Object.assign(docs.get("produtos/lanche2"), {
+      precoIndustrial: 19,
+      opcoes: { artesanal: true, industrial: true },
+    });
+    docs.set("produtos/industrial-teste", {
+      ...baguncinha,
+      nome: "Lanche só Industrial",
+      tipoBase: "industrial",
+      opcoes: { artesanal: false, industrial: true },
+      preco: 18,
+      ordem: 2,
+    });
+    const noite = { ativo: true, abre: "18:00", fecha: "01:00" };
+    const anterior = {
+      ...noite,
+      cardapio: ["lanche1", "industrial-teste", "lanche2", "bebida1"],
+      precos: { produtos: { itens: [{ id: "lanche1", centavos: 500 }] } },
+    };
+    docs.get("config/loja").excecoes = {
+      "2026-12-24": { ...anterior, nome: "Véspera de Natal Teste" },
+      "2026-12-25": {
+        ...noite,
+        nome: "Natal Teste",
+        cardapio: [
+          "lanche1",
+          { id: "industrial-teste", variantes: ["industrial"] },
+          { id: "lanche2", variantes: ["artesanal"] },
+          "bebida1",
+        ],
+        precos: {
+          produtos: {
+            itens: [{ id: "lanche1", centavos: 500, variantes: { industrial: 700 } }],
+          },
+        },
+      },
+      "2026-12-31": { ...anterior, nome: "Ano-Novo Teste" },
+    };
+  }
   docs.set("adicionais/cheddar", { nome: "Cheddar", preco: 3, ativo: true, ordem: 3 });
   docs.set("adicionais/alface", { nome: "Alface", preco: 2, ativo: true, ordem: 1 });
   docs.set("adicionais/calabresa", { nome: "Calabresa", preco: 5, ativo: true, ordem: 2 });

@@ -824,8 +824,8 @@ let catalogoBaseMesaUI = [];
 let timerCardapioMesaUI;
 function ajustarCatalogoProgramadoMesaUI(produto, turno) {
   const precos = turno ? turno.precos : globalThis.precosProdutosMesaUI;
-  return typeof precificarProdutoLojaUI === "function"
-    ? precificarProdutoLojaUI(produto, precos)
+  return typeof produtoDaDataLojaUI === "function"
+    ? produtoDaDataLojaUI(produto, turno?.cardapio, precos)
     : produto;
 }
 function turnoCatalogoMesaUI(em = Date.now()) {
@@ -837,13 +837,9 @@ function atualizarCatalogoProgramadoMesaUI() {
   const turno = turnoCatalogoMesaUI(em);
   const turnos = globalThis.turnosCardapioMesaUI || [];
   produtosAutoatendimento = catalogoBaseMesaUI
-    .filter(
-      (p) =>
-        !p.esgotado &&
-        !p.somenteAtendente &&
-        (!turno?.cardapio || produtoNoCardapioLojaUI(p, turno.cardapio)),
-    )
+    .filter((p) => !p.esgotado && !p.somenteAtendente)
     .map((p) => ajustarCatalogoProgramadoMesaUI(p, turno || (turnos.length ? {} : null)))
+    .filter(Boolean)
     .sort((a, b) => Number(a.ordem || 999) - Number(b.ordem || 999));
   for (const categoria of ["lanches", "combos", "batatas", "bebidas"])
     renderizarCategoriaAutoatendimento(
@@ -920,7 +916,7 @@ function renderizarCategoriaAutoatendimento(containerId, produtos) {
                     class="preco"
                 >
 
-                    R$ ${Number(produto.preco || 0).toFixed(2)}
+                    R$ ${Number(tiposCarneProdutoOperacao(produto)[0]?.preco ?? produto.preco ?? 0).toFixed(2)}
 
                 </span>
 
@@ -1041,7 +1037,8 @@ function abrirComboAutoatendimento(produto) {
 
   document.getElementById("observacao-combo-auto").value = "";
 
-  const preco = Number(produto.preco || 0);
+  const tipos = tiposCarneProdutoOperacao(produto);
+  const preco = Number(tipos[0]?.preco ?? produto.preco ?? 0);
 
   const precoArea = document.getElementById("combo-preco-auto");
 
@@ -1049,7 +1046,6 @@ function abrirComboAutoatendimento(produto) {
 
   precoArea.textContent = `R$ ${preco.toFixed(2)}`;
 
-  const tipos = tiposCarneProdutoOperacao(produto);
   const areaTipos = document.getElementById("combo-opcoes-tipo-auto");
   if (areaTipos) {
     areaTipos.dataset.quantidade = tipos.length;
@@ -1963,6 +1959,10 @@ function adicionarComboCarrinhoAuto() {
     return alert("Combo não encontrado.");
   }
   const produto = comboAutoSelecionado();
+  if (!varianteNoCardapioLojaUI(produto, turnoCatalogoMesaUI()?.cardapio)) {
+    alert("O cardápio desta noite mudou. Reabra o item.");
+    return;
+  }
 
   const qtdLanches = Number(comboAutoAtual.comboQtdLanches || 0);
 
@@ -2143,14 +2143,13 @@ function adicionarProdutoCarrinhoAuto() {
 
   const opcaoTipo = document.querySelector('input[name="tipo-produto-auto"]:checked');
 
-  let tipo = "";
-
-  let precoBase = Number(produtoAutoAtual.preco || 0);
-
-  if (opcaoTipo) {
-    tipo = opcaoTipo.value;
-
-    precoBase = Number(opcaoTipo.dataset.preco || precoBase);
+  const padrao = tiposCarneProdutoOperacao(produtoAutoAtual)[0];
+  const tipo = opcaoTipo?.value || padrao?.valor || "";
+  const precoBase =
+    Number(opcaoTipo?.dataset.preco ?? padrao?.preco ?? produtoAutoAtual.preco) || 0;
+  if (!varianteNoCardapioLojaUI(produtoAutoAtual, turnoCatalogoMesaUI()?.cardapio, tipo)) {
+    alert("O cardápio desta noite mudou. Reabra o item.");
+    return;
   }
 
   // =========================
@@ -2666,7 +2665,7 @@ async function confirmarEnvioPedidoAuto() {
           : null,
       ]);
       const cardapio = regraLoja?.exists ? cardapioNoiteLojaUI(regraLoja.data()) : null;
-      if (cardapio && itens.some((i) => !produtoNoCardapioLojaUI(i, cardapio)))
+      if (cardapio && itens.some((i) => !varianteNoCardapioLojaUI(i, cardapio)))
         throw Error("O cardápio desta noite mudou. Confira os itens do carrinho.");
 
       if (!sessaoDoc.exists) {

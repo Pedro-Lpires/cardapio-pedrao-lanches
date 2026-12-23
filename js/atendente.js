@@ -2669,11 +2669,11 @@ async function adicionarProdutoConfiguradoPedido(produtoId, contexto, botao) {
     return;
   }
   botao.disabled = true;
-  const editando = Number.isInteger(
-    contexto === "entrega" ? indiceItemEntregaEmEdicao : indiceItemRetiradaEmEdicao,
-  );
+  const opcaoTipo = document.querySelector('input[name="tipo-produto"]:checked');
+  const padrao = tiposCarneProdutoOperacao(produto)[0];
+  const tipo = opcaoTipo?.value || padrao?.valor || "";
   try {
-    if (!editando && !(await conferirItemProgramadoAtendenteUI(produto))) {
+    if (!(await conferirItemProgramadoAtendenteUI(produto, tipo))) {
       botao.disabled = false;
       return;
     }
@@ -2714,19 +2714,11 @@ async function adicionarProdutoConfiguradoPedido(produtoId, contexto, botao) {
   // TIPO
   // =========================
 
-  const opcaoTipo = document.querySelector('input[name="tipo-produto"]:checked');
-
-  const tipo = opcaoTipo ? opcaoTipo.value : "";
-
   // =========================
   // PREÇO BASE
   // =========================
 
-  let precoBase = Number(produto.preco || 0);
-
-  if (opcaoTipo) {
-    precoBase = Number(opcaoTipo.dataset.preco || 0);
-  }
+  const precoBase = Number(opcaoTipo?.dataset.preco ?? padrao?.preco ?? produto.preco) || 0;
 
   // =========================
   // ACRÉSCIMOS
@@ -4606,9 +4598,9 @@ async function pesquisarProdutoAtendente(comandaId) {
   let produtosEncontrados = [];
 
   docs.forEach((doc) => {
-    if (cardapio && !produtoNoCardapioLojaUI(doc, cardapio)) return;
-    const p = precos ? precificarProdutoLojaUI({ ...doc.data(), id: doc.id }, precos) : doc.data();
-    if ((p.somenteAtendente ? !p.disponivelAtendimento : p.ativo === false) || p.esgotado) return;
+    const p = produtoDaDataLojaUI({ ...doc.data(), id: doc.id }, cardapio, precos);
+    if (!p || (p.somenteAtendente ? !p.disponivelAtendimento : p.ativo === false) || p.esgotado)
+      return;
 
     const nomeProduto = normalizarBuscaUI(p.nome);
     const encontrou = nomeProduto.includes(termo);
@@ -4620,7 +4612,7 @@ async function pesquisarProdutoAtendente(comandaId) {
 
       nome: p.nome,
 
-      preco: p.preco || 0,
+      preco: tiposCarneProdutoOperacao(p)[0]?.preco ?? p.preco ?? 0,
     });
   });
 
@@ -4666,6 +4658,9 @@ async function confirmarProdutoComanda(comandaId, produtoId) {
     typeof produtoAtendenteComPrecoUI === "function"
       ? await produtoAtendenteComPrecoUI(docProduto)
       : docProduto.data();
+  if (!produto) return mostrarAvisoUI("Este item está fora do cardápio desta noite.");
+  const carne = tiposCarneProdutoOperacao(produto)[0];
+  const preco = Number(carne?.preco ?? produto.preco ?? 0);
 
   const docComanda = await db.collection("comandas").doc(comandaId).get();
 
@@ -4699,13 +4694,15 @@ async function confirmarProdutoComanda(comandaId, produtoId) {
   });
 
   itens.push({
+    produtoId,
     nome: produto.nome,
+    tipo: carne?.valor || "",
 
     quantidade,
 
-    precoUnitario: Number(produto.preco || 0),
+    precoUnitario: preco,
 
-    subtotal: Number(produto.preco || 0) * quantidade,
+    subtotal: preco * quantidade,
   });
 
   const novoTotal = itens.reduce((total, item) => total + Number(item.subtotal || 0), 0);

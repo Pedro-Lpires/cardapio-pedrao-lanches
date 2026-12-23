@@ -23,6 +23,21 @@
         padding: 10px;
         margin: 4px;
       }
+      body.captura {
+        margin: 0;
+      }
+      body.captura > :not(iframe, #alternar-captura, script) {
+        display: none;
+      }
+      body.captura iframe {
+        margin: 0;
+        border: 0;
+      }
+      body.captura #alternar-captura {
+        position: fixed;
+        left: 450px;
+        top: 8px;
+      }
     </style>
   </head>
   <body>
@@ -45,7 +60,8 @@
     ><button onclick="largura(320)">320 px</button
     ><button onclick="largura(360, 780)">360 × 780 px</button>
     <button onclick="largura(375)">375 px</button
-    ><button onclick="largura(402, 874)">402 × 874 px</button>
+    ><button onclick="largura(390, 844)">390 × 844 px</button>
+    <button onclick="largura(402, 874)">402 × 874 px</button>
     <button onclick="largura(414, 896)">414 × 896 px</button>
     <button onclick="largura(430)">430 px</button>
     <button onclick="largura(375, 440)">375 × 440 px</button>
@@ -114,6 +130,7 @@
     <label
       >Cenário<select id="cenario">
         <option value="normal">Normal</option>
+        <option value="agenda-variantes">Agenda · variantes de carne</option>
         <option value="pagamento-parcial">Comanda · R$15 já pagos</option>
         <option value="mesas-antecipadas">Mesas · pagamento antecipado quitado</option>
         <option value="seguranca-protegida">Proteção · APIs reais com dados fictícios</option>
@@ -178,12 +195,24 @@
     <button id="recarregar-auto-teste" hidden onclick="frame.srcdoc=frame.srcdoc">
       Recarregar atendimento de teste
     </button>
+    <label id="grupo-horario-agenda" hidden
+      >Horário de teste<select id="horario-agenda">
+        <option value="2026-12-25T20:00:00-04:00">25/12 às 20:00</option>
+        <option value="2026-12-26T00:59:00-04:00">26/12 às 00:59</option>
+        <option value="2026-12-26T01:00:00-04:00">26/12 às 01:00</option>
+        <option value="2026-12-24T20:00:00-04:00">24/12 às 20:00</option>
+        <option value="2027-01-01T00:30:00-04:00">01/01 às 00:30</option>
+      </select></label
+    >
     <button
       id="encerrar-auto-teste"
       hidden
       onclick="frame.contentWindow.postMessage({tipo:'revisao-encerrar-atendimento-auto'},location.origin)"
     >
       Encerrar atendimento de teste
+    </button>
+    <button id="alternar-captura" onclick="document.body.classList.toggle('captura')">
+      Alternar controles da prévia
     </button>
     <iframe id="mobile" title="Prévia isolada"></iframe>
     <script>
@@ -212,6 +241,8 @@
       });
       async function abrir() {
         const retomadaAuto = document.getElementById("cenario").value === "auto-pedido-enviado";
+        const agenda = document.getElementById("cenario").value === "agenda-variantes";
+        document.getElementById("grupo-horario-agenda").hidden = !agenda;
         document.getElementById("recarregar-auto-teste").hidden = !retomadaAuto;
         document.getElementById("encerrar-auto-teste").hidden = !retomadaAuto;
         document.getElementById("diagnostico-som").textContent = "";
@@ -257,6 +288,7 @@
               modo: pagina.includes("modo=monitor") ? "monitor" : "",
               mesa: pagina.includes("mesa=6") ? "6" : "2",
               cenario: document.getElementById("cenario").value,
+              ...(agenda ? { horarioAgenda: document.getElementById("horario-agenda").value } : {}),
             }) +
             '"><\/script>',
         );
@@ -264,6 +296,7 @@
       }
       document.getElementById("pagina").onchange = abrir;
       document.getElementById("cenario").onchange = abrir;
+      document.getElementById("horario-agenda").onchange = abrir;
       const parametros = new URLSearchParams(location.search);
       for (const nome of ["pagina", "cenario"]) {
         const campo = document.getElementById(nome);

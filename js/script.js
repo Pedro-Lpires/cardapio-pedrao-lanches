@@ -88,7 +88,7 @@ function gerarItens(lista, containerId, imagemPadrao) {
     <div class="card-info">
         <h3>${item.nome}</h3>
       <p>${escaparOperacao(descricao)}</p>
-        <span class="preco">R$ ${item.preco.toFixed(2)}</span>
+        <span class="preco">R$ ${Number(tiposCarneProdutoOperacao(item)[0]?.preco ?? item.preco).toFixed(2)}</span>
         ${item.esgotado ? `<span class="tag-esgotado">ESGOTADO</span>` : ""}
     </div>
 `;
@@ -352,11 +352,16 @@ function adicionarOuSomar(nome, qtd, preco, categoria = "Lanches") {
 }
 function adicionarProdutoFinal() {
   if (typeof permitirPedidoLojaUI === "function" && !permitirPedidoLojaUI()) return;
-  if (typeof permitirItemCardapioSiteUI === "function" && !permitirItemCardapioSiteUI(produtoAtual))
+  const tipoSelecionado = document.querySelector('input[name="tipo-produto"]:checked');
+  const padrao = tiposCarneProdutoOperacao(produtoAtual)[0];
+  const carne = tipoSelecionado?.value || padrao?.valor || "";
+  if (
+    typeof permitirItemCardapioSiteUI === "function" &&
+    !permitirItemCardapioSiteUI(produtoAtual, carne)
+  )
     return;
-  let tipoSelecionado = document.querySelector('input[name="tipo-produto"]:checked');
   let nomeFinal = produtoAtual.nome;
-  let precoBase = produtoAtual.preco;
+  let precoBase = padrao?.preco ?? produtoAtual.preco;
 
   if (tipoSelecionado) {
     const tipo = tipoSelecionado.value;
@@ -393,7 +398,7 @@ function adicionarProdutoFinal() {
 
   const itemCarrinho = {
     produtoId: produtoAtual.id || null,
-    tipoCarne: tipoSelecionado?.value.toLowerCase() || "",
+    tipoCarne: carne.toLowerCase(),
     descricao: produtoAtual.descricao || produtoAtual.desc || "",
     nome: nomeFinal,
     qtd: qtdProdutoAtual,
@@ -1524,10 +1529,14 @@ async function carregarProdutosFirebase(fonte) {
 
 let catalogoBaseLojaUI;
 let marcaPrecosCardapioLojaUI;
-function permitirItemCardapioSiteUI(produto) {
+function permitirItemCardapioSiteUI(produto, tipo) {
   if (
     typeof configLojaPublicaUI === "undefined" ||
-    produtoNoCardapioLojaUI(produto, cardapioNoiteLojaUI(configLojaPublicaUI))
+    (tipo === undefined ? produtoNoCardapioLojaUI : varianteNoCardapioLojaUI)(
+      produto,
+      cardapioNoiteLojaUI(configLojaPublicaUI),
+      tipo,
+    )
   )
     return true;
   avisoOperacao("Este item está fora do cardápio desta noite.");
@@ -1550,9 +1559,9 @@ function atualizarPrecosCardapioLojaUI() {
   let batatas = [];
 
   catalogoBaseLojaUI.forEach((produto) => {
-    const p = precos ? precificarProdutoLojaUI(produto, precos) : produto;
-
-    if (p.somenteAtendente || !produtoNoCardapioLojaUI(p, cardapio)) return;
+    if (produto.somenteAtendente) return;
+    const p = produtoDaDataLojaUI(produto, cardapio, precos);
+    if (!p) return;
     if (p.categoria === "lanches") {
       lanches.push(p);
     } else if (p.categoria === "combos") {
@@ -2678,11 +2687,7 @@ async function editarEnderecoCliente(index) {
 }
 
 function buscarProdutoAtual(nomePedido) {
-  const nomeBase = nomePedido
-    .replace(/\s*\(Artesanal\)/gi, "")
-    .replace(/\s*\(Industrial\)/gi, "")
-    .replace(/\s*\(Frango\)/gi, "")
-    .trim();
+  const nomeBase = nomePedido.replace(/\s*\((Artesanal|Industrial|Frango|Filé)\)$/i, "").trim();
 
   const todasListas = (
     catalogoBaseLojaUI
@@ -2701,19 +2706,22 @@ function pedirNovamente(itensAntigos) {
     const produtoAtual = buscarProdutoAtual(itemAntigo.nome);
     if (!produtoAtual) return;
 
-    let precoAtual = produtoAtual.preco;
-    let nomeFinal = produtoAtual.nome;
-
-    if (itemAntigo.nome.includes("(Industrial)") && produtoAtual.precoIndustrial) {
-      precoAtual = produtoAtual.precoIndustrial;
-      nomeFinal = `${produtoAtual.nome} (Industrial)`;
-    } else if (itemAntigo.nome.includes("(Artesanal)")) {
-      precoAtual = produtoAtual.preco;
-      nomeFinal = `${produtoAtual.nome} (Artesanal)`;
-    } else if (itemAntigo.nome.includes("(Frango)") && produtoAtual.precoFrango) {
-      precoAtual = produtoAtual.precoFrango;
-      nomeFinal = `${produtoAtual.nome} (Frango)`;
-    }
+    const tipo = chaveCarneLojaUI(
+      itemAntigo.tipoCarne ||
+        itemAntigo.tipo ||
+        itemAntigo.nome.match(/\((Artesanal|Industrial|Frango|Filé)\)$/i)?.[1],
+    );
+    const tipos = variantesCarneLojaUI({
+      ...produtoAtual,
+      categoria: produtoAtual.categoria || itemAntigo.categoria,
+    });
+    const carne = tipo ? tipos.find(({ valor }) => valor === tipo) : tipos[0];
+    if (tipo && !carne) return;
+    const precoAtual = carne?.preco ?? produtoAtual.preco;
+    const nomeFinal =
+      carne && (tipo || tipos.length > 1)
+        ? `${produtoAtual.nome} (${carne.nome})`
+        : produtoAtual.nome;
 
     // Copia todas as escolhas sem compartilhar objetos com o histórico.
     const copia = JSON.parse(JSON.stringify(itemAntigo));
@@ -2737,6 +2745,7 @@ function pedirNovamente(itensAntigos) {
     carrinho.push({
       ...copia,
       nome: nomeFinal,
+      tipoCarne: carne?.valor || "",
       qtd: quantidade,
       quantidade,
       precoBase: Number(precoAtual) || 0,

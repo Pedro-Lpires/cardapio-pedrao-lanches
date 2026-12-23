@@ -2,6 +2,7 @@ const fs = require("node:fs"),
   vm = require("node:vm"),
   assert = require("node:assert/strict");
 const { context: ctx, mockDb } = require("./operacao.test.cjs");
+vm.runInContext(fs.readFileSync("js/loja-regras.js", "utf8"), ctx);
 const combos = JSON.parse(fs.readFileSync("scripts/combos-conferidos.json", "utf8")).filter(
   (c) => c.precoIndustrial,
 );
@@ -56,6 +57,7 @@ vm.runInContext(fs.readFileSync("js/fluxos-interface.js", "utf8"), ctx);
 vm.runInContext(fs.readFileSync("js/produto-comanda.js", "utf8"), ctx);
 carregar("js/atendente.js", "adicionarComboConfiguradoPedido");
 for (const nome of [
+  "turnoCatalogoMesaUI",
   "comboAutoSelecionado",
   "comboAutoTemAcrescimos",
   "adicionarComboCarrinhoAuto",

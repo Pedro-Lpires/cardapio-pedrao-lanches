@@ -86,7 +86,7 @@ async function conferirLojaNaTransacaoUI(transacao, tipo, itens = []) {
     throw erro;
   }
   const cardapio = cardapioNoiteLojaUI(doc.exists ? doc.data() : {});
-  if (cardapio && itens.some((item) => !produtoNoCardapioLojaUI(item, cardapio)))
+  if (cardapio && itens.some((item) => !varianteNoCardapioLojaUI(item, cardapio)))
     throw new Error("O cardápio desta noite mudou. Confira os itens do carrinho.");
 }
 

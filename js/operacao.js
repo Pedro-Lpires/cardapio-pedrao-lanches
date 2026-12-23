@@ -219,7 +219,7 @@ async function continuarPagamentoPorValor(id) {
   cupomPagamentoSeparadoAtual = null;
   await abrirIdentificacaoPagamentoSeparado(id, valor, doc.data());
 }
-function tiposCarneProdutoOperacao(produto) {
+function tiposCarneProdutoOperacao(produto, ignorarAgenda = false) {
   const categoria = String(produto.categoria || "").toLowerCase();
   if (categoria && !["lanches", "combos"].includes(categoria)) return [];
   const opcoes = produto.opcoes;
@@ -228,7 +228,12 @@ function tiposCarneProdutoOperacao(produto) {
     { valor: "industrial", nome: "Industrial", preco: Number(produto.precoIndustrial) || 0 },
     { valor: "frango", nome: "Frango", preco: Number(produto.precoFrango) || 0 },
     { valor: "file", nome: "Filé", preco: Number(produto.precoFile) || 0 },
-  ].filter((t) => t.preco > 0 && (opcoes ? opcoes[t.valor] === true : true));
+  ].filter(
+    (t) =>
+      t.preco > 0 &&
+      (!opcoes || opcoes[t.valor] === true) &&
+      (ignorarAgenda || !produto.variantesDaData || produto.variantesDaData.includes(t.valor)),
+  );
   const principal = produto.tipoBase === "hamburguer" ? "artesanal" : produto.tipoBase;
   return tipos.sort((a, b) => Number(b.valor === principal) - Number(a.valor === principal));
 }
@@ -255,7 +260,7 @@ function modeloDescricaoCarneOperacao(produto) {
   return { modelo, carnes };
 }
 function inferirModeloDescricaoCarneOperacao(produto) {
-  const tipos = tiposCarneProdutoOperacao(produto);
+  const tipos = tiposCarneProdutoOperacao(produto, true);
   if (tipos.length < 2) return null;
   const principal = tipos[0].valor;
   const padrao = {
@@ -301,13 +306,16 @@ function descricaoProdutoComCarneOperacao(produto, tipo) {
 }
 function aplicarTipoComboOperacao(produto, tipo) {
   const opcoes = tiposCarneProdutoOperacao(produto);
-  if (opcoes.length < 2) return produto;
-  const escolhido =
-    opcoes.find((opcao) => opcao.valor === String(tipo || "").toLowerCase()) || opcoes[0];
-  const descricao = String(produto.descricao || produto.desc || "").replace(
-    /artesanal|industrial/gi,
-    escolhido.valor,
-  );
+  if (!opcoes.length) return produto;
+  const chave = String(tipo || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  const escolhido = opcoes.find((opcao) => opcao.valor === chave) || opcoes[0];
+  const original = String(produto.descricao || produto.desc || "");
+  const descricao = ["artesanal", "industrial"].includes(escolhido.valor)
+    ? original.replace(/artesanal|industrial/gi, escolhido.valor)
+    : original;
   return {
     ...produto,
     preco: escolhido.preco,
@@ -2045,6 +2053,9 @@ function janelaProducaoOperacao(id, titulo, aoFechar) {
     '</h3><button class="ui-x" type="button" aria-label="Fechar">×</button></header><div class="suporte-admin-conteudo" id="' +
     id +
     '"></div>';
+  const rotulo = dialog.querySelector("header h3");
+  rotulo.id = id + "-titulo";
+  dialog.setAttribute("aria-labelledby", rotulo.id);
   dialog.querySelectorAll("header button").forEach((b) => (b.onclick = () => dialog.close()));
   dialog.addEventListener(
     "close",

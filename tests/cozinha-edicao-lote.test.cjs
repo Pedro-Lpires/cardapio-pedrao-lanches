@@ -2,6 +2,8 @@ const fs = require("node:fs"),
   vm = require("node:vm"),
   assert = require("node:assert/strict");
 const { context: ctx, mockDb } = require("./operacao.test.cjs");
+vm.runInContext(fs.readFileSync("js/loja-regras.js", "utf8"), ctx);
+ctx.lerComPrazoUI = (promessa) => promessa;
 vm.runInContext(fs.readFileSync("js/produto-comanda.js", "utf8"), ctx);
 const campos = {
   "quantidade-produto-config": { textContent: "1" },

@@ -29,6 +29,8 @@ const ctx = vm.createContext({
   document: { getElementById: (id) => campos[id], querySelector: () => null },
   lerComPrazoUI: (promise) => promise,
   mostrarAvisoUI: (aviso) => avisos.push(aviso),
+  tiposCarneProdutoOperacao: () => [],
+  ...require("../js/loja-regras.js"),
   abrirBuscaProdutos: () => voltas++,
   db: {
     collection: (nome) =>
@@ -40,7 +42,7 @@ const ctx = vm.createContext({
             },
             doc: () => assert.fail("Salvar reaproveita o produto aberto"),
           }
-        : { doc: () => ref },
+        : { doc: () => (nome === "config" ? { get: async () => ({ data: () => ({}) }) } : ref) },
     runTransaction: async (executar) => {
       transacoes++;
       await new Promise((resolver) => {
@@ -75,6 +77,7 @@ vm.runInContext("produtoPainelAtual = produto;", ctx);
   assert.match(botao.textContent, /Adicionando/);
   assert.equal(status.hidden, false);
   await adicionar();
+  await new Promise(setImmediate);
   assert.equal(transacoes, 1);
   assert.equal(comanda.itens.length, 0);
   liberarGravacao();

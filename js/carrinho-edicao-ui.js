@@ -16,8 +16,8 @@ function editarItemCarrinhoUI(indice) {
   const original = carrinho[indice];
   if (!original || !modoEdicaoCarrinhoUI || original.semPersonalizacao) return;
   const produto =
-    catalogoCarrinhoUI.get(original.produtoId) ||
     window.catalogoProdutosDeliveryUI?.get(original.produtoId) ||
+    (!window.catalogoProdutosDeliveryUI && catalogoCarrinhoUI.get(original.produtoId)) ||
     buscarProdutoAtual(original.nome);
   if (!produto || produto.esgotado || produto.somenteAtendente)
     return avisoOperacao("Este item não está disponível no cardápio. Remova-o e escolha outro.");

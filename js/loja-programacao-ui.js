@@ -120,18 +120,43 @@ function editarCardapioDataLojaUI(atual, aplicar) {
         <div class="loja-cardapio-lista" data-itens></div>
       </div>
     </fieldset>
-    <div class="loja-agenda-acoes"><button type="button" data-aplicar>Aplicar cardápio</button></div>
-    <p data-feedback role="status"></p>`;
+    <div class="loja-cardapio-rodape">
+      <p data-feedback role="status"></p>
+      <button type="button" data-aplicar>Aplicar cardápio</button>
+    </div>`;
   const alguns = box.querySelector('[value="alguns"]');
   const campos = box.querySelector("[data-seletor]");
   const lista = box.querySelector("[data-itens]");
   const busca = box.querySelector('[type="search"]');
   const feedback = box.querySelector("[data-feedback]");
-  const marcados = new Set(atual || []);
+  const marcados = new Map((atual || []).map((item) => [idItemAgendaLojaUI(item), item]));
   prepararAjudasAgendaLojaUI(box);
   let catalogo;
+  const mostrarSelecao = () => {
+    feedback.textContent =
+      marcados.size === 1 ? "1 item selecionado." : `${marcados.size} itens selecionados.`;
+  };
   alguns.checked = Array.isArray(atual);
   box.querySelector('[value="todos"]').checked = !alguns.checked;
+  const linhaItem = (produto) => {
+    const { id, nome } = produto;
+    const registro = marcados.get(id);
+    const tipos = variantesCarneLojaUI(produto);
+    const checkbox = (tipo, rotulo) => {
+      const marcado =
+        marcados.has(id) && (!registro?.variantes || registro.variantes.includes(tipo));
+      return `<label class="loja-check"><input type="checkbox" data-item="${escaparOperacao(id)}" value="${tipo}" ${marcado ? "checked" : ""}><span>${escaparOperacao(rotulo)}</span></label>`;
+    };
+    if (tipos.length < 2) {
+      const unico = tipos[0];
+      const rotulo = unico && unico.valor !== "artesanal" ? `${nome} · ${unico.nome}` : nome;
+      return checkbox(unico?.valor || "", rotulo);
+    }
+    return `<div class="loja-item-variantes" role="group" aria-label="${escaparOperacao(nome)}">
+      <strong>${escaparOperacao(nome)}</strong>
+      <div class="loja-variantes-cardapio">${tipos.map(({ valor, nome }) => checkbox(valor, nome)).join("")}</div>
+    </div>`;
+  };
   const desenhar = () => {
     if (!catalogo) return;
     const termo = normalizarBuscaUI(busca.value);
@@ -147,11 +172,11 @@ function editarCardapioDataLojaUI(atual, aplicar) {
             (p) => p.categoria === categoria && normalizarBuscaUI(p.nome).includes(termo),
           );
           return itens.length
-            ? `<section><h4>${nome}</h4>${itens.map((p) => `<label class="loja-check"><input type="checkbox" value="${escaparOperacao(p.id)}" ${marcados.has(p.id) ? "checked" : ""}>${escaparOperacao(p.nome)}</label>`).join("")}</section>`
+            ? `<section><h4>${nome}</h4>${itens.map(linhaItem).join("")}</section>`
             : "";
         })
         .join("") || "<p>Nenhum item encontrado.</p>";
-    feedback.textContent = marcados.size + " item(ns) selecionado(s).";
+    mostrarSelecao();
   };
   const mostrar = async () => {
     campos.hidden = !alguns.checked;
@@ -176,16 +201,20 @@ function editarCardapioDataLojaUI(atual, aplicar) {
   busca.oninput = desenhar;
   lista.onchange = (evento) => {
     const check = evento.target;
-    if (check.checked) marcados.add(check.value);
-    else marcados.delete(check.value);
-    feedback.textContent = marcados.size + " item(ns) selecionado(s).";
+    const id = check.dataset.item;
+    if (id === undefined) return;
+    const grupo = check.closest(".loja-item-variantes") || check.closest("label");
+    const selecao = [...grupo.querySelectorAll("input:checked")].map((campo) => campo.value);
+    if (!selecao.length) marcados.delete(id);
+    else marcados.set(id, selecao[0] ? { id, variantes: selecao } : id);
+    mostrarSelecao();
   };
   box.querySelector("[data-aplicar]").onclick = () => {
     if (alguns.checked && (!catalogo || !marcados.size)) {
       feedback.textContent = "Marque pelo menos um item para esta noite.";
       return;
     }
-    aplicar(alguns.checked ? [...marcados] : null);
+    aplicar(alguns.checked ? [...marcados.values()] : null);
     box.closest("dialog").close();
   };
   mostrar();

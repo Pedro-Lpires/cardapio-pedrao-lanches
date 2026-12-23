@@ -73,8 +73,57 @@ function turnosCardapioLojaUI(config = {}, em = Date.now()) {
   });
   return turnos.some((turno) => turno.cardapio || turno.precos) ? turnos : [];
 }
+const camposCarneLojaUI = {
+  artesanal: ["preco", "Artesanal"],
+  industrial: ["precoIndustrial", "Industrial"],
+  frango: ["precoFrango", "Frango"],
+  file: ["precoFile", "Filé"],
+};
+function variantesCarneLojaUI(produto, permitidas = produto.variantesDaData) {
+  const categoria = String(produto.categoria || "").toLowerCase();
+  if (categoria && !["lanches", "combos"].includes(categoria)) return [];
+  const principal = produto.tipoBase === "hamburguer" ? "artesanal" : produto.tipoBase;
+  return Object.entries(camposCarneLojaUI)
+    .map(([valor, [campo, nome]]) => ({ valor, nome, preco: Number(produto[campo]) || 0 }))
+    .filter(
+      ({ valor, preco }) =>
+        preco > 0 &&
+        (!produto.opcoes || produto.opcoes[valor] === true) &&
+        (!permitidas || permitidas.includes(valor)),
+    )
+    .sort((a, b) => Number(b.valor === principal) - Number(a.valor === principal));
+}
+function chaveCarneLojaUI(tipo) {
+  return String(tipo || "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/^file mignon$/, "file");
+}
+function idItemAgendaLojaUI(item) {
+  return typeof item === "string" ? item : item?.id;
+}
+function itemCardapioLojaUI(produto, cardapio) {
+  return cardapio?.find((item) => idItemAgendaLojaUI(item) === (produto.produtoId || produto.id));
+}
 function produtoNoCardapioLojaUI(produto, cardapio) {
-  return !Array.isArray(cardapio) || cardapio.includes(produto.produtoId || produto.id);
+  return !Array.isArray(cardapio) || !!itemCardapioLojaUI(produto, cardapio);
+}
+function varianteNoCardapioLojaUI(produto, cardapio, tipo = produto.tipoCarne || produto.tipo) {
+  const item = itemCardapioLojaUI(produto, cardapio);
+  return (
+    !Array.isArray(cardapio) ||
+    (!!item && (!Array.isArray(item.variantes) || item.variantes.includes(chaveCarneLojaUI(tipo))))
+  );
+}
+function produtoDaDataLojaUI(produto, cardapio, precos) {
+  if (!produtoNoCardapioLojaUI(produto, cardapio)) return null;
+  const variantes = itemCardapioLojaUI(produto, cardapio)?.variantes;
+  const ajustado = precificarProdutoLojaUI(produto, precos);
+  if (!Array.isArray(variantes)) return ajustado;
+  const habilitadas = variantesCarneLojaUI(ajustado, variantes).map(({ valor }) => valor);
+  return habilitadas.length ? { ...ajustado, variantesDaData: habilitadas } : null;
 }
 function regraEntregaDataLojaUI(config = {}, em = Date.now()) {
   if (!config.excecoes) return null;
@@ -96,12 +145,15 @@ function precificarProdutoLojaUI(produto, precos) {
   const centavos =
     especifico?.centavos ??
     (!precos.categoria || precos.categoria === produto.categoria ? precos.centavos : null);
-  if (!Number.isSafeInteger(centavos) || !centavos || Math.abs(centavos) > 100000) return produto;
-  const ajustado = { ...produto };
-  for (const campo of ["preco", "precoIndustrial", "precoFrango", "precoFile"]) {
+  let ajustado = produto;
+  for (const [tipo, [campo]] of Object.entries(camposCarneLojaUI)) {
+    const ajuste = especifico?.variantes?.[tipo] ?? centavos;
+    if (!Number.isSafeInteger(ajuste) || !ajuste || Math.abs(ajuste) > 100000) continue;
     const valor = Number(produto[campo]);
-    if (Number.isFinite(valor) && valor > 0)
-      ajustado[campo] = Math.max(1, Math.round(valor * 100) + centavos) / 100;
+    if (Number.isFinite(valor) && valor > 0) {
+      if (ajustado === produto) ajustado = { ...produto };
+      ajustado[campo] = Math.max(1, Math.round(valor * 100) + ajuste) / 100;
+    }
   }
   return ajustado;
 }
@@ -152,7 +204,11 @@ if (typeof module !== "undefined")
     precosNoiteLojaUI,
     cardapioNoiteLojaUI,
     turnosCardapioLojaUI,
+    variantesCarneLojaUI,
+    chaveCarneLojaUI,
     produtoNoCardapioLojaUI,
+    varianteNoCardapioLojaUI,
+    produtoDaDataLojaUI,
     politicaEntregaLojaUI,
     precificarProdutoLojaUI,
     precoAdicionalProdutoLojaUI,

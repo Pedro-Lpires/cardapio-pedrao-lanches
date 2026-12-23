@@ -50,11 +50,11 @@ const ajudasAgendaLojaUI = {
   ],
   cardapio: [
     "Cardápio da data",
-    "Cardápio completo segue os itens disponíveis normalmente. Só itens marcados mostra apenas os que você selecionar durante o turno da data.",
+    "Cardápio completo segue as opções normais. Em Só itens selecionados, marque quais carnes de cada lanche ou combo serão servidas durante o turno.",
   ],
   precos: [
     "Ajustar preços",
-    "Escolha todos os itens, uma categoria ou um item. Um ajuste individual substitui o ajuste geral naquele item. Em Editar ou remover ajustes você pode mexer em um item de cada vez ou limpar todos.",
+    "Escolha todos os itens, uma categoria ou um item. Na data exclusiva, cada carne pode ter seu próprio acréscimo, que tem prioridade sobre o ajuste do item, da categoria ou do cardápio.",
   ],
   remover: [
     "Editar ou remover ajustes",
@@ -142,7 +142,8 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false, cardapio 
   const box = janelaProducaoOperacao("precos-noite-loja", "Preços da noite");
   box.classList.add("controle-loja-ui");
   const precos = { ...atuais };
-  const selecionados = Array.isArray(cardapio) ? new Set(cardapio) : null;
+  if (precos.produtos) precos.produtos = { ...precos.produtos };
+  const selecionados = Array.isArray(cardapio) ? new Set(cardapio.map(idItemAgendaLojaUI)) : null;
   prepararAjudasAgendaLojaUI(box);
   const janela = box.closest("dialog");
   janela.addEventListener("cancel", (evento) => {
@@ -213,7 +214,30 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false, cardapio 
           bebidas: "Todas as bebidas",
         }).filter(([categoria]) => !selecionados || lista.some((p) => p.categoria === categoria));
         const categoriasVisiveis = new Set(categorias.map(([categoria]) => categoria));
-        const idsVisiveis = new Set(lista.map((p) => p.id));
+        const opcoes = [];
+        for (const produto of lista) {
+          const { id, nome, preco } = produto;
+          const geral = { id, chave: "item:" + id, nome, preco };
+          const tipos = somenteItens ? variantesCarneLojaUI(produto) : [];
+          if (!tipos.length) {
+            opcoes.push(geral);
+            continue;
+          }
+          for (const tipo of tipos) {
+            if (!varianteNoCardapioLojaUI(produto, cardapio, tipo.valor)) continue;
+            opcoes.push({
+              id,
+              tipo: tipo.valor,
+              categoria: produto.categoria,
+              chave: `variante:${tipo.valor}:${id}`,
+              nome: `${nome} · ${tipo.nome}`,
+              preco: tipo.preco,
+            });
+          }
+          if (Number.isSafeInteger(precos.produtos?.itens?.find((i) => i.id === id)?.centavos))
+            opcoes.push({ ...geral, nome: `${nome} · Ajuste geral do item`, preco: undefined });
+        }
+        const opcoesPorChave = new Map(opcoes.map((o) => [o.chave, o]));
         editor.innerHTML = `<form>
           <div class="loja-titulo-ajuda"><strong>Ajustar preços</strong>${botaoAjudaAgendaLojaUI("precos")}</div>
           <div class="loja-ajuste-campos">
@@ -221,7 +245,11 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false, cardapio 
             categorias.length
               ? `<optgroup label="Por categoria">${categorias.map(([id, nome]) => `<option value="cat:${id}">${nome}</option>`).join("")}</optgroup>`
               : ""
-          }<optgroup label="${selecionados ? "Itens do cardápio da data" : "Item único"}">${lista.map(({ id, nome, preco }) => `<option value="item:${escaparOperacao(id)}">${escaparOperacao(nome)}${selecionados && Number.isFinite(preco) ? ` · ${moedaOperacao(preco)}` : ""}</option>`).join("")}</optgroup></select></label>
+          }<optgroup label="${selecionados ? "Itens do cardápio da data" : "Item único"}">${opcoes.map(({ chave, nome, preco }) => `<option value="${escaparOperacao(chave)}">${escaparOperacao(nome)}${(selecionados || somenteItens) && Number.isFinite(preco) ? ` · ${moedaOperacao(preco)}` : ""}</option>`).join("")}</optgroup></select></label>
+          <div class="loja-ajuste-previa" data-previa-ajuste hidden>
+            <strong data-previa-nome></strong><div><span>Preço base <b data-previa-base></b></span><span>Preço na data <b data-previa-final></b></span></div>
+            <small data-previa-origem hidden></small>
+          </div>
           <label>${textoAjuste}<input data-valor type="number" min="0" max="1000" step="0.01" inputmode="decimal" required></label>
           <button type="submit">Guardar ajuste</button>
           <p class="loja-agenda-salva" data-ajuste-estado role="status"></p></div>
@@ -232,26 +260,77 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false, cardapio 
         const formulario = editor.querySelector("form");
         const status = editor.querySelector("[data-ajuste-estado]");
         const gerenciar = editor.querySelector("[data-editar-ajustes]");
+        const previa = editor.querySelector("[data-previa-ajuste]");
+        const previaNome = editor.querySelector("[data-previa-nome]");
+        const previaBase = editor.querySelector("[data-previa-base]");
+        const previaFinal = editor.querySelector("[data-previa-final]");
+        const previaOrigem = editor.querySelector("[data-previa-origem]");
+        const atualizarPrevia = () => {
+          const opcao = opcoesPorChave.get(alvo.value);
+          previa.hidden = !opcao?.tipo;
+          if (previa.hidden) return;
+          const base = Math.round(opcao.preco * 100);
+          const geral = precos.produtos;
+          const item = geral?.itens?.find((i) => i.id === opcao.id);
+          const ajusteDoGrupo =
+            !geral?.categoria || geral.categoria === opcao.categoria ? geral?.centavos : undefined;
+          const ajuste = valor.value ? lerCentavos(valor) : ajusteDoGrupo;
+          const segueGeral =
+            !formulario.dataset.alterado && !Number.isSafeInteger(item?.variantes?.[opcao.tipo]);
+          previaOrigem.textContent =
+            segueGeral && Number.isSafeInteger(item?.centavos)
+              ? "Segue o ajuste geral do item."
+              : segueGeral && Number.isSafeInteger(ajusteDoGrupo)
+                ? geral.categoria
+                  ? "Segue o ajuste da categoria."
+                  : "Segue o ajuste de todos os itens."
+                : "";
+          previaOrigem.hidden = !previaOrigem.textContent;
+          previaNome.textContent = opcao.nome;
+          previaBase.textContent = moedaOperacao(base / 100);
+          previaFinal.textContent = moedaOperacao(
+            (base + (Number.isSafeInteger(ajuste) ? ajuste : 0)) / 100,
+          );
+        };
         const escolher = (chave) => {
           alvo.value = chave;
           const atual = precos.produtos || {};
-          const item = atual.itens?.find((i) => "item:" + i.id === chave);
+          const opcao = opcoesPorChave.get(chave);
+          const item = atual.itens?.find((i) => i.id === opcao?.id);
           const mesmaCategoria = (atual.categoria || "") === (chave.split(":")[1] || "");
-          const n = chave.startsWith("item:")
-            ? item?.centavos
+          const n = opcao
+            ? ((opcao.tipo && item?.variantes?.[opcao.tipo]) ?? item?.centavos)
             : mesmaCategoria
               ? atual.centavos
               : undefined;
           valor.value = chave && Number.isSafeInteger(n) ? n / 100 : "";
           delete formulario.dataset.alterado;
+          atualizarPrevia();
         };
         const geral = () =>
           precos.produtos?.categoria ? "cat:" + precos.produtos.categoria : "todos";
         const podeGerenciarGeral = (ajustes) =>
           Number.isSafeInteger(ajustes.centavos) &&
           (!selecionados || !ajustes.categoria || categoriasVisiveis.has(ajustes.categoria));
-        const ajustesVisiveis = (ajustes) =>
-          (ajustes.itens || []).filter(({ id }) => !selecionados || idsVisiveis.has(id));
+        const lerAjuste = (opcao, item) =>
+          opcao.tipo ? item?.variantes?.[opcao.tipo] : item?.centavos;
+        const ajustesVisiveis = (ajustes) => {
+          const itens = new Map((ajustes.itens || []).map((item) => [item.id, item]));
+          return opcoes.flatMap((opcao) => {
+            const centavos = lerAjuste(opcao, itens.get(opcao.id));
+            return Number.isSafeInteger(centavos) ? [{ ...opcao, centavos }] : [];
+          });
+        };
+        const removerAjuste = (atuais, { id, tipo }) => {
+          atuais.itens = (atuais.itens || []).flatMap((item) => {
+            if (item.id !== id) return [item];
+            const restante = { ...item, variantes: { ...item.variantes } };
+            if (tipo) delete restante.variantes[tipo];
+            else delete restante.centavos;
+            if (!Object.keys(restante.variantes).length) delete restante.variantes;
+            return restante.variantes || Number.isSafeInteger(restante.centavos) ? [restante] : [];
+          });
+        };
         const atualizarGerencia = () => {
           const ajustes = precos.produtos || {};
           gerenciar.disabled = !ajustesVisiveis(ajustes).length && !podeGerenciarGeral(ajustes);
@@ -260,17 +339,24 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false, cardapio 
           escolher(alvo.value);
           status.textContent = "";
         };
-        valor.oninput = () => (formulario.dataset.alterado = "true");
+        valor.oninput = () => {
+          formulario.dataset.alterado = "true";
+          atualizarPrevia();
+        };
         formulario.onsubmit = (e) => {
           e.preventDefault();
-          const individual = alvo.value.startsWith("item:");
+          const opcao = opcoesPorChave.get(alvo.value);
           const atual = precos.produtos || {};
           const centavos = lerCentavos(valor);
-          if (individual) {
-            const id = alvo.value.slice(5);
+          if (opcao) {
+            const { id, tipo } = opcao;
+            const anterior = atual.itens?.find((i) => i.id === id) || { id };
+            const item = tipo
+              ? { ...anterior, variantes: { ...anterior.variantes, [tipo]: centavos } }
+              : { ...anterior, centavos };
             precos.produtos = {
               ...atual,
-              itens: [...(atual.itens || []).filter((i) => i.id !== id), { id, centavos }],
+              itens: [...(atual.itens || []).filter((i) => i.id !== id), item],
             };
           } else
             precos.produtos = {
@@ -280,9 +366,11 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false, cardapio 
             };
           escolher("");
           atualizarGerencia();
-          status.textContent = individual
-            ? "✓ Item salvo no rascunho."
-            : "✓ Ajuste salvo no rascunho.";
+          status.textContent = opcao?.tipo
+            ? `✓ ${opcao.nome} · ${moedaOperacao((Math.round(opcao.preco * 100) + centavos) / 100)} no rascunho.`
+            : opcao
+              ? "✓ Item salvo no rascunho."
+              : "✓ Ajuste salvo no rascunho.";
         };
         gerenciar.onclick = () => {
           const ajustes = janelaProducaoOperacao(
@@ -299,14 +387,15 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false, cardapio 
             fechar();
             requestAnimationFrame(() => valor.focus());
           };
+          ajustes.innerHTML = `<div class="loja-titulo-ajuda"><strong>Ajustes guardados</strong>${botaoAjudaAgendaLojaUI("remover")}</div>
+            <p data-ajuste-retorno role="status"></p><div data-lista-ajustes></div>
+            <button type="button" data-remover-todos>${selecionados ? "Remover ajustes do cardápio da data" : "Remover todos os ajustes"}</button>`;
+          const area = ajustes.querySelector("[data-lista-ajustes]");
+          const retorno = ajustes.querySelector("[data-ajuste-retorno]");
+          const removerTodos = ajustes.querySelector("[data-remover-todos]");
           const desenhar = () => {
             const atual = precos.produtos || {};
-            const linhas = ajustesVisiveis(atual).map(({ id, centavos }) => ({
-              id,
-              centavos,
-              chave: "item:" + id,
-              nome: nomes.get(id) || "Item fora do catálogo",
-            }));
+            const linhas = ajustesVisiveis(atual);
             if (podeGerenciarGeral(atual))
               linhas.unshift({
                 centavos: atual.centavos,
@@ -314,57 +403,59 @@ function editarPrecosNoiteLojaUI(atuais, salvar, somenteItens = false, cardapio 
                 nome:
                   alvo.querySelector(`option[value="${geral()}"]`)?.textContent || "Ajuste geral",
               });
-            ajustes.innerHTML = `<div class="loja-titulo-ajuda"><strong>Ajustes guardados</strong>${botaoAjudaAgendaLojaUI("remover")}</div>
-              <div data-lista-ajustes></div>
-              ${linhas.length ? `<button type="button" data-remover-todos>${selecionados ? "Remover ajustes do cardápio da data" : "Remover todos os ajustes"}</button>` : "<p>Nenhum ajuste guardado.</p>"}
-              <p data-ajuste-retorno role="status"></p>`;
-            const area = ajustes.querySelector("[data-lista-ajustes]");
-            for (const linha of linhas) {
+            area.innerHTML = linhas.length ? "" : "<p>Nenhum ajuste guardado.</p>";
+            removerTodos.hidden = !linhas.length;
+            for (const [indice, linha] of linhas.entries()) {
               const registro = document.createElement("div");
               registro.className = "loja-ajuste-registro";
+              registro.setAttribute("role", "group");
+              registro.setAttribute("aria-label", linha.nome);
               registro.innerHTML = `<strong>${escaparOperacao(linha.nome)}</strong><small>+${moedaOperacao(linha.centavos / 100)}</small>
                 <div class="loja-agenda-acoes"><button type="button" data-editar>Editar</button><button type="button" class="loja-secundario" data-remover>Remover</button></div>`;
               registro.querySelector("[data-editar]").onclick = () => selecionar(linha.chave);
               registro.querySelector("[data-remover]").onclick = () => {
-                if (linha.id) atual.itens = (atual.itens || []).filter((i) => i.id !== linha.id);
+                if (linha.id) removerAjuste(atual, linha);
                 else {
                   delete atual.centavos;
                   delete atual.categoria;
                 }
                 if (!atual.itens?.length && !Number.isSafeInteger(atual.centavos))
                   delete precos.produtos;
-                escolher(alvo.value);
+                if (!formulario.dataset.alterado) escolher(alvo.value);
                 atualizarGerencia();
                 desenhar();
-                ajustes.querySelector("[data-ajuste-retorno]").textContent = "Ajuste removido.";
+                retorno.textContent = `Ajuste de ${linha.nome} removido do rascunho.`;
+                const botoes = area.querySelectorAll("[data-editar]");
+                (
+                  botoes[Math.min(indice, botoes.length - 1)] ||
+                  ajustes.closest("dialog").querySelector("header .ui-x")
+                ).focus();
               };
               area.append(registro);
             }
-            const removerTodos = ajustes.querySelector("[data-remover-todos]");
-            if (removerTodos)
-              removerTodos.onclick = async () => {
-                if (
-                  !(await confirmarOperacao(
-                    selecionados
-                      ? "Remover os ajustes de preços dos itens selecionados no cardápio da data?"
-                      : "Remover todos os ajustes de preços dos itens desta regra?",
-                  ))
-                )
-                  return;
-                if (selecionados) {
-                  atual.itens = (atual.itens || []).filter(({ id }) => !idsVisiveis.has(id));
-                  if (podeGerenciarGeral(atual)) {
-                    delete atual.centavos;
-                    delete atual.categoria;
-                  }
-                  if (!atual.itens.length && !Number.isSafeInteger(atual.centavos))
-                    delete precos.produtos;
-                } else delete precos.produtos;
-                escolher("");
-                atualizarGerencia();
-                status.textContent = "Ajustes de itens removidos.";
-                fechar();
-              };
+            removerTodos.onclick = async () => {
+              if (
+                !(await confirmarOperacao(
+                  selecionados
+                    ? "Remover os ajustes de preços dos itens selecionados no cardápio da data?"
+                    : "Remover todos os ajustes de preços dos itens desta regra?",
+                ))
+              )
+                return;
+              if (selecionados) {
+                for (const linha of ajustesVisiveis(atual)) removerAjuste(atual, linha);
+                if (podeGerenciarGeral(atual)) {
+                  delete atual.centavos;
+                  delete atual.categoria;
+                }
+                if (!atual.itens?.length && !Number.isSafeInteger(atual.centavos))
+                  delete precos.produtos;
+              } else delete precos.produtos;
+              escolher("");
+              atualizarGerencia();
+              status.textContent = "Ajustes de itens removidos.";
+              fechar();
+            };
           };
           desenhar();
         };
@@ -756,7 +847,7 @@ async function abrirControleLojaUI(programacao = false) {
       })
       .join("");
     prepararHorasAgendaLojaUI(box);
-    const editarData = (data) => {
+    const editarData = (data, focarData = true) => {
       const regra = excecoes[data];
       const horario = horarioDiaLojaUI({ ...config, excecoes, feriados: feriadosAgenda }, data);
       box.querySelector("[data-data]").value = data;
@@ -773,11 +864,11 @@ async function abrirControleLojaUI(programacao = false) {
       box.querySelector("fieldset:last-of-type [data-fecha]").value =
         regra?.fecha || horario?.fecha || "01:00";
       resumoData();
-      box.querySelector("[data-data]").focus();
+      if (focarData) box.querySelector("[data-data]").focus();
       status.textContent = regra ? "Edite a data, adicione à agenda e salve a programação." : "";
     };
     box.querySelector("[data-data]").onchange = (e) => {
-      if (excecoes[e.target.value]) editarData(e.target.value);
+      if (e.target.value) editarData(e.target.value, false);
     };
     const mostrarExcecoes = () => {
       const area = box.querySelector("[data-excecoes]");
@@ -870,8 +961,13 @@ async function abrirControleLojaUI(programacao = false) {
       resumoData();
       status.textContent = "Data adicionada. Salve a programação para aplicar.";
     };
+    const botaoSalvarAgenda = box.querySelector("[data-salvar-agenda] button[type=submit]");
     box.querySelector("form").onsubmit = async (e) => {
       e.preventDefault();
+      if (botaoSalvarAgenda.disabled) return;
+      botaoSalvarAgenda.disabled = true;
+      botaoSalvarAgenda.textContent = "Salvando…";
+      status.textContent = "Salvando programação…";
       try {
         const horarios = [...box.querySelectorAll("[data-dia]")].map((linha) => ({
           ativo: linha.querySelector("[data-ativo]").checked,
@@ -902,6 +998,9 @@ async function abrirControleLojaUI(programacao = false) {
         status.textContent = "Programação salva.";
       } catch (erro) {
         status.textContent = erro.message;
+      } finally {
+        botaoSalvarAgenda.textContent = "Salvar programação";
+        botaoSalvarAgenda.disabled = false;
       }
     };
     mostrarEstado();

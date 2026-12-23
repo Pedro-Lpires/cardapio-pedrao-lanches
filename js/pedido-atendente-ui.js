@@ -89,11 +89,11 @@ async function abrirCatalogoPedidoAtendenteUI(contexto) {
     ]);
     if (!conteudo.isConnected) return;
     const produtos = [...docs.values()]
-      .filter((d) => produtoNoCardapioLojaUI(d, cardapio))
       .map((d) => ({ ...d.data(), id: d.id }))
-      .map((p) => (precos ? precificarProdutoLojaUI(p, precos) : p))
+      .map((p) => produtoDaDataLojaUI(p, cardapio, precos))
       .filter(
-        (p) => (p.somenteAtendente ? p.disponivelAtendimento : p.ativo !== false) && !p.esgotado,
+        (p) =>
+          p && (p.somenteAtendente ? p.disponivelAtendimento : p.ativo !== false) && !p.esgotado,
       );
     produtos.sort(
       (a, b) =>
@@ -117,7 +117,7 @@ async function abrirCatalogoPedidoAtendenteUI(contexto) {
         encontrados
           .map(
             (p) =>
-              `<article class="pedido-catalogo-card-ui"><div><strong>${escaparOperacao(p.nome)}</strong><small>${moedaOperacao(p.preco)}</small></div><button type="button" data-produto="${escaparOperacao(p.id)}">Adicionar</button></article>`,
+              `<article class="pedido-catalogo-card-ui"><div><strong>${escaparOperacao(p.nome)}</strong><small>${moedaOperacao(tiposCarneProdutoOperacao(p)[0]?.preco ?? p.preco)}</small></div><button type="button" data-produto="${escaparOperacao(p.id)}">Adicionar</button></article>`,
           )
           .join("") || "<p>Nenhum item encontrado.</p>";
       lista.querySelectorAll("button").forEach(

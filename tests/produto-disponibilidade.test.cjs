@@ -11,6 +11,7 @@ const produtos = [
 let aviso = "";
 const snap = { docs: produtos.map((p) => ({ id: p.id, exists: true, data: () => p })) };
 const ctx = vm.createContext({
+  ...require("../js/loja-regras.js"),
   contextoPainelProduto: "",
   htmlCarregandoUI: (texto) => texto,
   lerComPrazoUI: (promessa) => promessa,

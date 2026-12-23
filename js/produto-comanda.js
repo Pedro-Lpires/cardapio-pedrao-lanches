@@ -92,10 +92,10 @@ async function programacaoAtendenteUI() {
     cardapio: cardapioNoiteLojaUI(loja, agora),
   };
 }
-async function produtoAtendenteComPrecoUI(doc) {
-  const { precos } = await programacaoAtendenteUI();
+async function produtoAtendenteComPrecoUI(doc, preservarItemDaComanda = false) {
+  const { precos, cardapio } = await programacaoAtendenteUI();
   const produto = { ...doc.data(), id: doc.id };
-  return precos ? precificarProdutoLojaUI(produto, precos) : produto;
+  return produtoDaDataLojaUI(produto, preservarItemDaComanda ? null : cardapio, precos);
 }
 async function abrirPainelProduto(comandaId, produtoId) {
   const doc =
@@ -113,16 +113,13 @@ async function abrirPainelProduto(comandaId, produtoId) {
     mostrarAvisoUI("Produto indisponível no momento.");
     return;
   }
-  const produto = await produtoAtendenteComPrecoUI(doc);
-  const editando =
-    contextoPainelProduto === "comanda"
-      ? itemComandaEmEdicao?.comandaId === comandaId
-      : Number.isInteger(
-          contextoPainelProduto === "entrega"
-            ? indiceItemEntregaEmEdicao
-            : indiceItemRetiradaEmEdicao,
-        );
-  if (!editando && !(await conferirItemProgramadoAtendenteUI(produto))) return;
+  const editandoComanda =
+    contextoPainelProduto === "comanda" && itemComandaEmEdicao?.comandaId === comandaId;
+  const produto = await produtoAtendenteComPrecoUI(doc, editandoComanda);
+  if (!produto) {
+    mostrarAvisoUI("Este item está fora do cardápio desta noite.");
+    return;
+  }
   modoPersonalizacaoCombo = "";
   configuracoesLanchesCombo = {};
   configuracaoTodosCombo = null;
@@ -182,6 +179,7 @@ async function abrirPainelProduto(comandaId, produtoId) {
   // =========================
 
   const tipos = tiposCarneProdutoOperacao(produto);
+  const precoInicial = Number(tipos[0]?.preco ?? produto.preco ?? 0);
   produtoPainelAtual = produto;
   const htmlOpcoes =
     tipos.length > 1
@@ -238,9 +236,9 @@ async function abrirPainelProduto(comandaId, produtoId) {
 
         <h3
     id="preco-produto-config"
-    data-preco-base="${Number(produto.preco || 0)}"
+    data-preco-base="${precoInicial}"
 >
-            R$ ${Number(produto.preco).toFixed(2)}
+            R$ ${precoInicial.toFixed(2)}
         </h3>
 
 
@@ -443,7 +441,7 @@ async function carregarCategoriaProdutos(comandaId, categoria, manterAberta = fa
   );
   docs.forEach((doc) => {
     const p = doc.data();
-    if (cardapio && !produtoNoCardapioLojaUI(doc, cardapio)) return;
+    if (!produtoDaDataLojaUI({ ...p, id: doc.id }, cardapio)) return;
 
     if ((p.somenteAtendente ? !p.disponivelAtendimento : !p.ativo) || p.esgotado) return;
 
@@ -833,7 +831,10 @@ async function adicionarProdutoConfiguradoComanda(comandaId, produtoId, botao, e
       mostrarAvisoUI("Produto indisponível no momento.");
       return;
     }
-    if (!edicao && !(await conferirItemProgramadoAtendenteUI(produto))) return;
+    const opcaoTipo = document.querySelector('input[name="tipo-produto"]:checked');
+    const padrao = tiposCarneProdutoOperacao(produto)[0];
+    const tipo = opcaoTipo?.value || padrao?.valor || "";
+    if (!edicao && !(await conferirItemProgramadoAtendenteUI(produto, tipo))) return;
     if (!telaAtual()) return;
     const quantidade = Number(
       document.getElementById("quantidade-produto-config")?.textContent || 1,
@@ -851,8 +852,7 @@ async function adicionarProdutoConfiguradoComanda(comandaId, produtoId, botao, e
       );
       return;
     }
-    const opcaoTipo = document.querySelector('input[name="tipo-produto"]:checked');
-    const precoBase = Number(opcaoTipo ? opcaoTipo.dataset.preco : produto.preco) || 0;
+    const precoBase = Number(opcaoTipo?.dataset.preco ?? padrao?.preco ?? produto.preco) || 0;
     const adicionais = obterAcrescimosSelecionados();
     const precoUnitario =
       precoBase +
@@ -866,7 +866,7 @@ async function adicionarProdutoConfiguradoComanda(comandaId, produtoId, botao, e
         produtoId,
         nome: produto.nome,
         categoria: produto.categoria || "",
-        tipo: opcaoTipo?.value || "",
+        tipo,
         quantidade,
         precoBase,
         precoUnitario,
@@ -895,10 +895,10 @@ async function adicionarProdutoConfiguradoComanda(comandaId, produtoId, botao, e
     if (status) status.hidden = true;
   }
 }
-async function conferirItemProgramadoAtendenteUI(produto) {
+async function conferirItemProgramadoAtendenteUI(produto, tipo) {
   const { cardapio } = await programacaoAtendenteUI();
-  if (!cardapio || produtoNoCardapioLojaUI(produto, cardapio)) return true;
-  mostrarAvisoUI("Este item está fora do cardápio desta noite.");
+  if (varianteNoCardapioLojaUI(produto, cardapio, tipo)) return true;
+  mostrarAvisoUI("O cardápio desta noite mudou. Reabra o item.");
   return false;
 }
 

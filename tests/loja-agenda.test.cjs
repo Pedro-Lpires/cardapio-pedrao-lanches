@@ -332,22 +332,22 @@ async function testar() {
   const precos = { produtos: { itens: [{ id: "coca", centavos: 100 }] } };
   ctx.editarPrecosNoiteLojaUI(precos, (r) => (ajustes = r), true, ["especial", "combo"]);
   await new Promise(setImmediate);
-  assert.ok(editor.innerHTML.includes("Lanche da data · R$ 25.00"));
-  assert.ok(editor.innerHTML.includes("Combo da data · R$ 50.00"));
+  assert.ok(editor.innerHTML.includes("Lanche da data · Artesanal · R$ 25.00"));
+  assert.ok(editor.innerHTML.includes("Combo da data · Artesanal · R$ 50.00"));
   assert.doesNotMatch(editor.innerHTML, /Coca avulsa|cat:bebidas/);
-  editor.querySelector("[data-alvo]").value = "item:especial";
+  editor.querySelector("[data-alvo]").value = "variante:artesanal:especial";
   editor.querySelector("[data-valor]").value = "5";
   editor.querySelector("form").onsubmit({ preventDefault() {} });
   assert.equal(
     editor.querySelector("[data-ajuste-estado]").textContent,
-    "✓ Item salvo no rascunho.",
+    "✓ Lanche da data · Artesanal · R$ 30.00 no rascunho.",
   );
   assert.equal(editor.querySelector("[data-alvo]").value, "");
   assert.equal(editor.querySelector("[data-valor]").value, "");
   await box.querySelector("[data-concluir]").onclick();
   assert.deepEqual(clone(ajustes.produtos.itens), [
     { id: "coca", centavos: 100 },
-    { id: "especial", centavos: 500 },
+    { id: "especial", variantes: { artesanal: 500 } },
   ]);
   ctx.editarPrecosNoiteLojaUI(precos, () => {}, true);
   await new Promise(setImmediate);
