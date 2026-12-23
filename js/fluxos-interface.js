@@ -291,6 +291,8 @@ function montarCheckoutUI() {
     n = proximo;
   }
   revisao.after(etapa);
+  const rotuloCartao = etapa.querySelector("[data-rotulo-cartao]");
+  const rotuloCartaoEntrega = rotuloCartao.textContent;
   const continuar = document.createElement("button");
   continuar.textContent = "Continuar";
   continuar.onclick = () => {
@@ -363,6 +365,7 @@ function montarCheckoutUI() {
         : "Continuar";
     etapa.querySelector("h2").textContent =
       args[3] === "Entrega" ? "Entrega e pagamento" : "Pagamento";
+    rotuloCartao.textContent = args[3] === "Retirada" ? "Cartão na retirada" : rotuloCartaoEntrega;
     document.querySelectorAll("#detalhe-valores>*").forEach((e) => (e.hidden = false));
     if (local) {
       dadosPedidoTemporario = {
