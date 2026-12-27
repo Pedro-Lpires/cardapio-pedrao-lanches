@@ -14,7 +14,7 @@ function prepararTela(modo) {
   const confirmar = promessaControlada();
   const gravar = promessaControlada();
   const atualizar = promessaControlada();
-  const status = {};
+  const status = { setAttribute() {}, remove() {} };
   const formulario = {
     classList: { add() {} },
     setAttribute() {},
@@ -36,9 +36,10 @@ function prepararTela(modo) {
     document: {
       getElementById: () => null,
       querySelector: () => ({ value: "Pix" }),
-      createElement: () => formulario,
+      createElement: (tag) => (tag === "dialog" ? formulario : status),
       body: { append() {} },
     },
+    setTimeout: () => {},
     alert: (texto) => assert.fail(texto),
     confirmarOperacao: () => {
       chamadas.confirmacoes++;
@@ -104,6 +105,11 @@ function prepararTela(modo) {
     tela.gravar.resolver();
     await tela.clicar(botao);
     assert.match(tela.status.textContent, /Pagamento registrado/);
+    assert.equal(
+      tela.formulario.aberto,
+      false,
+      "A confirmação libera a tela antes do recarregamento",
+    );
     assert.equal(tela.chamadas.registros, 1);
 
     tela.atualizar.resolver(Error("Falha ao recarregar"));

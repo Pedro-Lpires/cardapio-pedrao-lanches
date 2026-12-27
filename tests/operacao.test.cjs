@@ -125,10 +125,16 @@ async function testarPagamentos(db, prefix) {
     clienteId: prefix + "-cliente",
     clienteNome: "Teste",
   });
-  await context.salvarPagamentoSeparadoAtomico(ref, anterior, p1, patch(anterior, p1), [
-    { nome: "Divisão por valor", quantidade: 1, subtotal: 15 },
-  ]);
+  const confirmado = await context.salvarPagamentoSeparadoAtomico(
+    ref,
+    anterior,
+    p1,
+    patch(anterior, p1),
+    [{ nome: "Divisão por valor", quantidade: 1, subtotal: 15 }],
+  );
   anterior = (await ref.get()).data();
+  assert.equal(confirmado.pagamentos[0].id, p1.id);
+  assert.equal(confirmado.saldoPendente, (await ref.get()).data().saldoPendente);
   assert.equal(anterior.saldoPendente, 15);
   assert.equal(anterior.status, "Aberta");
   // Repetição do mesmo ID não adiciona pagamento nem histórico.

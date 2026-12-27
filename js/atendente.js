@@ -32,6 +32,7 @@ let cuponsPagamentoAtendenteAtuais = [];
 let clientePagamentoSeparadoAtual = null;
 
 let contextoPagamentoSeparadoAtual = null;
+let comandaConferidaPagamentoSeparadoUI = null;
 let areaDestinoComandaAtual = null;
 
 const dadosMesaAtendenteUI = {};
@@ -4448,205 +4449,28 @@ async function novaComandaMesa(mesaId) {
 }
 async function abrirBuscaProdutos(comandaId) {
   document.getElementById("area-comanda-atendente").style.display = "none";
-
   const area = document.getElementById("area-produtos-comanda");
   if (area.dataset.comandaCatalogoUi !== comandaId) {
     area.dataset.comandaCatalogoUi = comandaId;
     area.dataset.categoriaAtivaUi = "";
     area.dataset.buscaAtivaUi = "";
   }
-
-  void Promise.allSettled([
-    buscarCatalogoProdutosAtendenteUI(),
-    programacaoAtendenteUI(),
-    buscarAdicionaisPainelUI(),
-  ]);
+  contextoPainelProduto = "comanda";
   area.style.display = "block";
-
   area.innerHTML = `
-
-<button
-onclick="
-abrirComandaVisual(
-'${comandaId}'
-)
-"
->
-⬅ Voltar para Comanda
-</button>
-
-<h3>
-
-Adicionar Item
-
-</h3>
-
-<input
-type="text"
-id="busca-produto-atendente"
-placeholder="Buscar produto..."
-onkeyup="
-pesquisarProdutoAtendente(
-'${comandaId}'
-)
-"
->
-
-
-
-<div
-id="resultado-busca-produtos"
-></div>
-
-<div class="comanda-categorias"
-style="
-display:flex;
-gap:10px;
-overflow-x:auto;
-margin-top:15px;
-margin-bottom:15px;
-"
->
-
-<button
-onclick="
-carregarCategoriaProdutos(
-'${comandaId}',
-'lanches'
-)
-"
->
-🍔 Lanches
-</button>
-
-<button
-onclick="
-carregarCategoriaProdutos(
-'${comandaId}',
-'combos'
-)
-"
->
-🍔🥤 Combos
-</button>
-
-<button
-onclick="
-carregarCategoriaProdutos(
-'${comandaId}',
-'batatas'
-)
-"
->
-🍟 Batatas
-</button>
-
-<button
-onclick="
-carregarCategoriaProdutos(
-'${comandaId}',
-'bebidas'
-)
-"
->
-🥤 Bebidas
-</button>
-
-</div>
-
-<div
-id="lista-categoria-produtos"
-></div>
-
-`;
-  if (area.dataset.buscaAtivaUi) {
-    document.getElementById("busca-produto-atendente").value = area.dataset.buscaAtivaUi;
-    await pesquisarProdutoAtendente(comandaId);
-  } else if (area.dataset.categoriaAtivaUi)
-    await carregarCategoriaProdutos(comandaId, area.dataset.categoriaAtivaUi, true);
+    <button type="button" data-voltar-comanda>⬅ Voltar para Comanda</button>
+    <h3>Adicionar item</h3>
+    <button type="button" class="pedido-criar-lanche-ui" data-criar-lanche>Criar lanche</button>
+    ${htmlCatalogoAtendenteUI("busca-produto-atendente")}`;
+  area.querySelector("[data-voltar-comanda]").onclick = () => abrirComandaVisual(comandaId);
+  area.querySelector("[data-criar-lanche]").onclick = () => abrirLanchePersonalizadoUI(comandaId);
+  void buscarAdicionaisPainelUI().catch(() => {});
+  await montarFiltroCatalogoAtendenteUI(
+    area,
+    (evento, produtoId) => selecionarProdutoCatalogoAtendenteUI(evento, comandaId, produtoId),
+    area.dataset,
+  );
 }
-async function pesquisarProdutoAtendente(comandaId) {
-  const catalogo = document.getElementById("area-produtos-comanda");
-  const busca = document.getElementById("busca-produto-atendente");
-  const digitado = busca.value;
-  catalogo.dataset.buscaAtivaUi = digitado;
-  const termo = normalizarBuscaUI(digitado);
-
-  const listaCategoria = document.getElementById("lista-categoria-produtos");
-
-  const resultado = document.getElementById("resultado-busca-produtos");
-
-  if (!termo) {
-    resultado.innerHTML = "";
-    return;
-  }
-  resultado.innerHTML = htmlCarregandoUI("Buscando produtos…");
-  const buscaAtual = () => resultado.isConnected && busca.value === digitado;
-  let docs, precos, cardapio;
-  try {
-    [docs, { precos, cardapio }] = await Promise.all([
-      buscarCatalogoProdutosAtendenteUI(),
-      programacaoAtendenteUI(),
-    ]);
-  } catch (erro) {
-    if (buscaAtual())
-      resultado.textContent = "Não foi possível buscar. Digite novamente para tentar.";
-    return;
-  }
-  if (!buscaAtual()) return;
-
-  let produtosEncontrados = [];
-
-  docs.forEach((doc) => {
-    const p = produtoDaDataLojaUI({ ...doc.data(), id: doc.id }, cardapio, precos);
-    if (!p || (p.somenteAtendente ? !p.disponivelAtendimento : p.ativo === false) || p.esgotado)
-      return;
-
-    const nomeProduto = normalizarBuscaUI(p.nome);
-    const encontrou = nomeProduto.includes(termo);
-
-    if (!encontrou) return;
-
-    produtosEncontrados.push({
-      id: doc.id,
-
-      nome: p.nome,
-
-      preco: tiposCarneProdutoOperacao(p)[0]?.preco ?? p.preco ?? 0,
-    });
-  });
-
-  produtosEncontrados.sort((a, b) => a.preco - b.preco);
-
-  let html = "";
-
-  produtosEncontrados.forEach((produto) => {
-    html += `
-
-            <button
-                onclick="
-                    selecionarProdutoCatalogoAtendenteUI(
-                        event,
-                        '${comandaId}',
-                        '${produto.id}'
-                    )
-                "
-            >
-                ${produto.nome}
-                -
-                R$ ${Number(produto.preco).toFixed(2)}
-            </button>
-
-            <br><br>
-
-        `;
-  });
-
-  listaCategoria.innerHTML = "";
-
-  resultado.innerHTML = html;
-}
-
 async function confirmarProdutoComanda(comandaId, produtoId) {
   const quantidade = Number(document.getElementById("quantidade-produto").value);
 
@@ -4788,6 +4612,15 @@ async function editarItemComanda(comandaId, index) {
     return;
   }
 
+  if (item.lanchePersonalizado) {
+    if (!podeEditarLanchePersonalizadoUI(comanda, index))
+      return avisoOperacao("O lanche já tem pagamento associado e não pode ser alterado.");
+    return abrirLanchePersonalizadoUI(comandaId, {
+      index,
+      item,
+      assinatura: serializarOperacao(item),
+    });
+  }
   if (item.ajustePedido) {
     return abrirAcrescimoPedidoUI(async (novo) => {
       await substituirValorComandaTransacaoUI(comandaId, index, item, novo);
@@ -5997,9 +5830,15 @@ async function registrarPagamentoComFeedbackAtendenteUI(comandaId, botao, regist
 
     await registrar(() => {
       registrado = true;
-      progresso.classList.add("pagamento-registrado-ui");
-      progresso.querySelector('[role="status"]').textContent =
-        "✓ Pagamento registrado. Atualizando a tela…";
+      progresso.close();
+      document.getElementById("pagamento-confirmacao-atendente")?.remove();
+      const aviso = document.createElement("p");
+      aviso.id = "pagamento-confirmacao-atendente";
+      aviso.className = "pagamento-confirmacao-ui";
+      aviso.setAttribute("role", "status");
+      document.body.append(aviso);
+      aviso.textContent = "✓ Pagamento registrado";
+      setTimeout(() => aviso.remove(), 2800);
     });
   } catch (erro) {
     progresso?.close();
@@ -6143,14 +5982,22 @@ async function registrarPagamentoTudoJuntoAtendente(
 
   let descontoCupom = 0;
 
-  if (cupomPagamentoAtendenteAtual?.id) {
-    const [cupomAtual] = await buscarCuponsElegiveisAtendente(
-      valorOriginal,
-      comanda.itens || [],
-      comanda.clienteId || null,
-      cupomPagamentoAtendenteAtual.id,
-    );
-
+  const cupomId = cupomPagamentoAtendenteAtual?.id;
+  const [cupons, clienteDoc] = await Promise.all([
+    cupomId
+      ? buscarCuponsElegiveisAtendente(
+          valorOriginal,
+          comanda.itens || [],
+          comanda.clienteId || null,
+          cupomId,
+        )
+      : [],
+    comanda.clienteId
+      ? db.collection("clientes").doc(comanda.clienteId).get({ source: "server" })
+      : null,
+  ]);
+  if (cupomId) {
+    const [cupomAtual] = cupons;
     cupomAplicado = cupomAtual || null;
 
     if (!cupomAplicado) {
@@ -6185,6 +6032,7 @@ async function registrarPagamentoTudoJuntoAtendente(
     comanda.clienteId || null,
 
     valorAposCupom,
+    clienteDoc,
   );
 
   const descontoFidelidade = Number(fidelidade.descontoFidelidade || 0);
@@ -6224,6 +6072,7 @@ async function registrarPagamentoTudoJuntoAtendente(
     comanda.clienteId || null,
     refComanda,
     comanda,
+    clienteDoc,
   );
 
   const agora = Date.now();
@@ -6407,16 +6256,18 @@ async function registrarPagamentoTudoJuntoAtendente(
 }
 
 async function atualizarMesaAposPagamentoAtendenteUI(comanda) {
+  fecharPainelPagamento();
   const mesaId = comanda.mesaId || mesaAbertaAtual;
   if (!mesaId) {
-    fecharPainelPagamento();
     await abrirComandasAbertas();
     return;
   }
+  const navegacao = typeof navegacaoAtendenteUI === "number" ? navegacaoAtendenteUI : null;
   await liberarMesaSemComandasAbertasOperacao(mesaId, comanda.mesa);
+  if (navegacao !== null && navegacao !== navegacaoAtendenteUI) return;
   await Promise.all([areaConsumoLocalRecarregar(), abrirMesaAtendente(mesaId)]);
 }
-async function abrirPagamentoSeparado(comandaId) {
+async function abrirPagamentoSeparado(comandaId, comandaConfirmada) {
   modoPagamentoSeparado = "itens";
   const area = document.getElementById("area-fechamento-comanda");
 
@@ -6426,15 +6277,9 @@ async function abrirPagamentoSeparado(comandaId) {
   // BUSCAR COMANDA
   // =========================
 
-  const docComanda = await lerComandaNavegacaoAtendenteUI(comandaId);
-
-  if (!docComanda.exists) {
-    alert("Comanda não encontrada.");
-
-    return;
-  }
-
-  const comanda = docComanda.data();
+  const comanda = comandaConfirmada || (await lerComandaNavegacaoAtendenteUI(comandaId)).data();
+  if (!comanda) return avisoOperacao("Comanda não encontrada.");
+  if (comanda.status !== "Aberta") return;
 
   const valorComanda = Number(comanda.valorTotal || 0);
 
@@ -6954,6 +6799,7 @@ async function abrirIdentificacaoPagamentoSeparado(comandaId, total, comanda) {
     if (!doc.exists) return avisoOperacao("Comanda não encontrada.");
     comanda = doc.data();
   }
+  comandaConferidaPagamentoSeparadoUI = { id: comandaId, dados: comanda };
   let id = comanda.clienteId || comanda.clienteTelefone || comanda.telefoneCliente;
   if (!id && comanda.sessaoAutoatendimentoId) {
     const sessao = await db.collection("sessoesMesa").doc(comanda.sessaoAutoatendimentoId).get();
@@ -6962,7 +6808,11 @@ async function abrirIdentificacaoPagamentoSeparado(comandaId, total, comanda) {
   return abrirBeneficiosPagamentoSeparado(comandaId, total, id || null, comanda.cliente);
 }
 
-async function calcularFidelidadeClientePagamentoSeparado(clienteId, valorOriginal) {
+async function calcularFidelidadeClientePagamentoSeparado(
+  clienteId,
+  valorOriginal,
+  clienteConsultado,
+) {
   const resultado = {
     cliente: null,
 
@@ -6979,7 +6829,7 @@ async function calcularFidelidadeClientePagamentoSeparado(clienteId, valorOrigin
     return resultado;
   }
 
-  const clienteDoc = await db.collection("clientes").doc(clienteId).get();
+  const clienteDoc = clienteConsultado || (await db.collection("clientes").doc(clienteId).get());
 
   if (!clienteDoc.exists) {
     return resultado;
@@ -7917,15 +7767,12 @@ async function registrarPagamentoSeparadoAtendente(comandaId, total, pagamentos,
 
   const refComanda = db.collection("comandas").doc(comandaId);
 
-  const docComanda = await refComanda.get();
-
-  if (!docComanda.exists) {
-    alert("Comanda não encontrada.");
-
-    return;
-  }
-
-  const comanda = docComanda.data();
+  const conferida = comandaConferidaPagamentoSeparadoUI;
+  const comanda =
+    conferida?.id === comandaId
+      ? conferida.dados
+      : (await refComanda.get({ source: "server" })).data();
+  if (!comanda) throw Error("Comanda não encontrada.");
 
   if (comanda.status !== "Aberta") {
     alert("Esta comanda já foi finalizada.");
@@ -7968,7 +7815,7 @@ async function registrarPagamentoSeparadoAtendente(comandaId, total, pagamentos,
   // PAGAMENTOS ANTERIORES
   // =========================
 
-  const pagamentosAnteriores = comanda.pagamentos || [];
+  const pagamentosAnteriores = [...(comanda.pagamentos || [])];
 
   // =========================
   // CRIAR PAGAMENTO
@@ -8109,72 +7956,6 @@ async function registrarPagamentoSeparadoAtendente(comandaId, total, pagamentos,
   };
 
   // =========================
-  // FIDELIDADE DE QUEM PAGOU
-  // =========================
-  const itensHistoricoCliente = selecaoPagamentoSeparado
-
-    .map((itemPago) => {
-      const itemOriginal = (comanda.itens || [])[Number(itemPago.itemIndex)];
-
-      if (!itemOriginal) {
-        return null;
-      }
-
-      return {
-        nome: itemOriginal.nome || "Item",
-
-        quantidade: Number(itemPago.quantidade || 0),
-
-        precoUnitario: Number(
-          itemOriginal.precoUnitario ?? itemOriginal.preco ?? itemOriginal.precoBase ?? 0,
-        ),
-
-        categoria: itemOriginal.categoria || "",
-
-        tipo: itemOriginal.tipo || "",
-      };
-    })
-
-    .filter((item) => item !== null);
-  // ITENS DO HISTÓRICO
-  // DESTE PAGAMENTO
-  // =========================
-
-  const itensHistoricoAgora = selecaoPagamentoSeparado
-
-    .map((selecao) => {
-      const itemOriginal = (comanda.itens || [])[Number(selecao.itemIndex)];
-
-      if (!itemOriginal) {
-        return null;
-      }
-
-      const quantidade = Number(selecao.quantidade || 0);
-
-      const precoUnitario = Number(
-        itemOriginal.precoUnitario ?? itemOriginal.preco ?? itemOriginal.precoBase ?? 0,
-      );
-
-      return {
-        produtoId: itemOriginal.produtoId || null,
-
-        nome: itemOriginal.nome || "Item",
-
-        categoria: itemOriginal.categoria || "",
-
-        tipo: itemOriginal.tipo || "",
-
-        quantidade,
-
-        precoUnitario,
-
-        subtotal: precoUnitario * quantidade,
-      };
-    })
-
-    .filter((item) => item !== null);
-
-  // =========================
   // SE TERMINOU DE PAGAR
   // =========================
 
@@ -8186,7 +7967,7 @@ async function registrarPagamentoSeparadoAtendente(comandaId, total, pagamentos,
     dadosAtualizacao.pagamentoParcial = false;
   }
 
-  await salvarPagamentoSeparadoAtomico(
+  const comandaConfirmada = await salvarPagamentoSeparadoAtomico(
     refComanda,
     comanda,
     novoPagamento,
@@ -8204,6 +7985,7 @@ async function registrarPagamentoSeparadoAtendente(comandaId, total, pagamentos,
   clientePagamentoSeparadoAtual = null;
 
   contextoPagamentoSeparadoAtual = null;
+  comandaConferidaPagamentoSeparadoUI = null;
 
   itensPagamentoSeparadoAtual = [];
 
@@ -8213,7 +7995,7 @@ async function registrarPagamentoSeparadoAtendente(comandaId, total, pagamentos,
   // SE TERMINOU
   // =========================
 
-  if (totalmentePaga) {
+  if (comandaConfirmada.status === "Fechada") {
     modoRemoverItem = false;
 
     modoEditarItem = false;
@@ -8232,7 +8014,7 @@ async function registrarPagamentoSeparadoAtendente(comandaId, total, pagamentos,
   // =========================
 
   if (typeof reiniciarHistoricoPagamentoUI === "function") reiniciarHistoricoPagamentoUI(comandaId);
-  await abrirPagamentoSeparado(comandaId);
+  await abrirPagamentoSeparado(comandaId, comandaConfirmada);
 }
 function fecharComandaNaLista(areaDestinoId) {
   const area = document.getElementById(areaDestinoId);

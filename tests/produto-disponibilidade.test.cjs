@@ -2,7 +2,6 @@ const fs = require("node:fs"),
   vm = require("node:vm"),
   assert = require("node:assert/strict");
 const fonte = fs.readFileSync("js/produto-comanda.js", "utf8");
-const area = { style: {}, innerHTML: "", isConnected: true, dataset: {} };
 const produtos = [
   { id: "ok", nome: "X-Bagunça", ativo: true, esgotado: false, categoria: "lanches" },
   { id: "acabou", nome: "X-Home", ativo: true, esgotado: true, categoria: "lanches" },
@@ -15,7 +14,12 @@ const ctx = vm.createContext({
   contextoPainelProduto: "",
   htmlCarregandoUI: (texto) => texto,
   lerComPrazoUI: (promessa) => promessa,
-  document: { getElementById: () => area },
+  normalizarBuscaUI: (texto) =>
+    String(texto)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, ""),
   mostrarAvisoUI: (txt) => {
     aviso = txt;
   },
@@ -28,10 +32,20 @@ const ctx = vm.createContext({
 });
 vm.runInContext(fonte, ctx);
 (async () => {
-  await ctx.carregarCategoriaProdutos("comanda", "lanches");
-  assert.match(area.innerHTML, /X-Bagunça/);
-  assert(!area.innerHTML.includes("X-Home"));
-  assert(!area.innerHTML.includes("Oculto"));
+  const visiveis = await ctx.buscarProdutosVisiveisAtendenteUI();
+  assert.equal(visiveis.length, 1);
+  assert.equal(visiveis[0].nome, "X-Bagunça");
+  const combo = {
+    nome: "Combo 3 Caseiro",
+    categoria: "combos",
+    comboComponentes: [{ nome: "Baguncinha" }],
+  };
+  const big = { nome: "Big", categoria: "lanches" };
+  const comboBig = { nome: "Combo 2 Big", categoria: "combos" };
+  assert.equal(ctx.produtoCorrespondeBuscaAtendenteUI(combo, "", "combo baguncinha"), true);
+  assert.equal(ctx.produtoCorrespondeBuscaAtendenteUI(combo, "lanches", "combo baguncinha"), false);
+  assert.equal(ctx.produtoCorrespondeBuscaAtendenteUI(big, "lanches", "Big"), true);
+  assert.equal(ctx.produtoCorrespondeBuscaAtendenteUI(comboBig, "lanches", "Big"), false);
   await ctx.abrirPainelProduto("comanda", "acabou");
   assert.match(aviso, /indisponível/);
   assert(

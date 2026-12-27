@@ -306,6 +306,7 @@ dialog.pedido-janela-ui {
   margin-bottom: 14px;
 }
 .pedido-categorias-ui button {
+  min-height: 44px;
   padding: 8px 4px;
   font-size: 13px;
   background: #333;
@@ -313,7 +314,7 @@ dialog.pedido-janela-ui {
 }
 .pedido-categorias-ui button[aria-pressed="true"] {
   background: #ed0014;
-  border-color: #ff4454;
+  border-color: #fff;
 }
 .pedido-catalogo-lista-ui {
   display: grid;
@@ -444,4 +445,80 @@ body:has(:is(#modal-produto, #modal-produto-auto)) dialog.janela-acrescimos-ui {
   max-height: 52dvh;
   margin: auto;
   padding-bottom: 14px;
+}
+
+.pedido-criar-lanche-ui {
+  min-height: 44px;
+  margin: 0 0 14px;
+}
+.pedido-lanche-form-ui {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.pedido-lanche-pao-ui,
+.pedido-lanche-form-ui footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0;
+}
+.pedido-lanche-ingredientes-ui {
+  display: grid;
+  gap: 8px;
+}
+.pedido-lanche-ingrediente-ui {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px;
+  background: #282828;
+  border: 1px solid #555;
+  border-radius: 9px;
+}
+.pedido-lanche-ingrediente-ui strong {
+  display: block;
+  overflow-wrap: break-word;
+}
+.pedido-lanche-ingrediente-ui small,
+.pedido-lanche-form-ui output {
+  color: #a5e9be;
+}
+.pedido-lanche-qtd-ui {
+  display: grid;
+  grid-template-columns: 44px 2ch 44px;
+  gap: 4px;
+  align-items: center;
+  text-align: center;
+}
+.pedido-lanche-qtd-ui > button {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin: 0;
+}
+.pedido-lanche-form-ui textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.pedido-lanche-status-ui {
+  margin: 0;
+}
+.pedido-lanche-status-ui:empty {
+  display: none;
+}
+.pedido-lanche-form-ui footer {
+  position: sticky;
+  bottom: -18px;
+  padding: 10px 0;
+  background: #1c1c1c;
+  border-top: 1px solid #555;
+}
+.pedido-lanche-form-ui footer button {
+  min-height: 44px;
+  margin: 0;
 }

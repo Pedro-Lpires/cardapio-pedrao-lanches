@@ -336,10 +336,17 @@ function cupomUsoUnicoOperacao(cupom) {
 function verificarDisponibilidadeCupomOperacao(cupom) {
   if (cupom?.usadoEm) throw Error("Este cupom já foi utilizado e não está mais disponível.");
 }
-async function prepararUsoCupomAtomicoOperacao(t, codigo, clienteId, origem, contextoRank) {
+async function prepararUsoCupomAtomicoOperacao(
+  t,
+  codigo,
+  clienteId,
+  origem,
+  contextoRank,
+  cupomAtual,
+) {
   if (!codigo) return () => {};
   const cupomRef = db.collection("cuponsDesconto").doc(codigo);
-  const cupom = await t.get(cupomRef);
+  const cupom = cupomAtual || (await t.get(cupomRef));
   if (!cupom.exists) throw Error("Cupom indisponível.");
   const dados = cupom.data();
   verificarDisponibilidadeCupomOperacao(dados);
@@ -375,7 +382,13 @@ async function salvarPedidoComCupomOperacao(ref, pedido) {
     beneficio.salvar();
   });
 }
-function lotePagamentoCupomOperacao(codigo, clienteId, comandaRef, comandaConferida) {
+function lotePagamentoCupomOperacao(
+  codigo,
+  clienteId,
+  comandaRef,
+  comandaConferida,
+  clienteConferido,
+) {
   if (!comandaConferida && !codigo && typeof prepararRankMensalUI !== "function") return db.batch();
   const escritas = [];
   const lote = {
@@ -385,7 +398,10 @@ function lotePagamentoCupomOperacao(codigo, clienteId, comandaRef, comandaConfer
   };
   lote.commit = () =>
     db.runTransaction(async (t) => {
-      const atual = await t.get(comandaRef);
+      const [atual, clienteAtual] = await Promise.all([
+        t.get(comandaRef),
+        clienteId && clienteConferido && t.get(db.collection("clientes").doc(clienteId)),
+      ]);
       if (!atual.exists || atual.data().status !== "Aberta")
         throw Error("Esta comanda já foi encerrada.");
       if (atual.data().pagamentoAntecipado)
@@ -403,6 +419,22 @@ function lotePagamentoCupomOperacao(codigo, clienteId, comandaRef, comandaConfer
           serializarOperacao(dados.itens || []) !== serializarOperacao(comandaConferida.itens || [])
         )
           throw Error("A comanda mudou. Reabra o pagamento para conferir.");
+      }
+      if (clienteAtual) {
+        const campos = [
+          "fidelidadeAtiva",
+          "totalGasto",
+          "totalFidelidade",
+          "bonusDisponivel",
+          "bonusGeradoTotal",
+        ];
+        const antes = clienteConferido.data() || {};
+        const depois = clienteAtual.data() || {};
+        if (
+          clienteConferido.exists !== clienteAtual.exists ||
+          campos.some((campo) => antes[campo] !== depois[campo])
+        )
+          throw Error("O saldo de fidelidade mudou. Reabra o pagamento para conferir.");
       }
       const patchCupom =
         escritas.find(([modo, ref]) => modo === "update" && ref.path === comandaRef.path)?.[2] ||
@@ -452,16 +484,18 @@ async function salvarPagamentoSeparadoAtomico(ref, anterior, pagamento, atualiza
   const clienteRef = pagamento.clienteId
     ? db.collection("clientes").doc(pagamento.clienteId)
     : null;
-  await db.runTransaction(async (t) => {
-    const atual = await t.get(ref);
-    const historico = await t.get(historicoRef);
-    const cliente = clienteRef ? await t.get(clienteRef) : null;
-    const cupomRef = pagamento.cupomId
-      ? db.collection("cuponsDesconto").doc(pagamento.cupomId)
-      : null;
-    const cupom = cupomRef ? await t.get(cupomRef) : null;
-    if (historico.exists || (atual.data()?.pagamentos || []).some((p) => p.id === pagamento.id))
-      return;
+  const cupomRef = pagamento.cupomId
+    ? db.collection("cuponsDesconto").doc(pagamento.cupomId)
+    : null;
+  return db.runTransaction(async (t) => {
+    const [atual, historico, cliente, cupom] = await Promise.all([
+      t.get(ref),
+      clienteRef && t.get(historicoRef),
+      clienteRef && t.get(clienteRef),
+      cupomRef && t.get(cupomRef),
+    ]);
+    if (historico?.exists || (atual.data()?.pagamentos || []).some((p) => p.id === pagamento.id))
+      return atual.data();
     const registrarUso = await prepararUsoCupomAtomicoOperacao(
       t,
       pagamento.cupomId,
@@ -472,6 +506,7 @@ async function salvarPagamentoSeparadoAtomico(ref, anterior, pagamento, atualiza
         itens,
         desconto: Number(pagamento.descontoCupom || 0),
       },
+      cupom,
     );
     if (!atual.exists || atual.data().status !== "Aberta")
       throw Error("A comanda já foi encerrada.");
@@ -516,7 +551,10 @@ async function salvarPagamentoSeparadoAtomico(ref, anterior, pagamento, atualiza
       if (serializarOperacao(atual.data().pagamentos || []) !== serializarOperacao(antes))
         throw Error("Outro pagamento foi registrado. Reabra o pagamento e confira o saldo.");
     }
-    if (serializarOperacao(atual.data().itens || []) !== serializarOperacao(anterior.itens || []))
+    if (
+      centavosOperacao(atual.data().valorTotal) !== centavosOperacao(anterior.valorTotal) ||
+      serializarOperacao(atual.data().itens || []) !== serializarOperacao(anterior.itens || [])
+    )
       throw Error("Os itens mudaram. Reabra o pagamento para conferir.");
     if (
       centavosOperacao(pagamento.valorQuitado) >
@@ -576,7 +614,7 @@ async function salvarPagamentoSeparadoAtomico(ref, anterior, pagamento, atualiza
     const saldoPendente =
       Math.max(0, centavosOperacao(atual.data().valorTotal) - centavosOperacao(valorQuitado)) / 100;
     registrarUso();
-    t.update(ref, {
+    const patch = {
       ...atualizacao,
       ...patchIndiceFinanceiroOperacao(atual.data(), atualizacao),
       valorPago,
@@ -584,7 +622,8 @@ async function salvarPagamentoSeparadoAtomico(ref, anterior, pagamento, atualiza
       saldoPendente,
       status: saldoPendente === 0 ? "Fechada" : "Aberta",
       pagamentoParcial: saldoPendente > 0,
-    });
+    };
+    t.update(ref, patch);
     if (clienteRef)
       t.set(historicoRef, {
         clienteId: pagamento.clienteId,
@@ -608,6 +647,7 @@ async function salvarPagamentoSeparadoAtomico(ref, anterior, pagamento, atualiza
         criadoEmMs: pagamento.pagoEm,
         data: new Date(pagamento.pagoEm).toISOString(),
       });
+    return { ...atual.data(), ...patch };
   });
 }
 

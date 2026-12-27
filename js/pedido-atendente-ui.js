@@ -73,94 +73,130 @@ async function abrirCatalogoPedidoAtendenteUI(contexto) {
   const conteudo = novaJanelaPedidoUI(
     "pedido-catalogo-ui",
     "Adicionar itens",
-    `
-    <label class="pedido-busca-ui">Buscar item<input type="search" id="busca-item-pedido-ui" placeholder="Nome do lanche, combo, bebida…" autocomplete="off"></label>
-    <div class="pedido-categorias-ui" aria-label="Categorias"></div>
-    <div class="pedido-catalogo-lista-ui" aria-live="polite">${htmlCarregandoUI("Carregando cardápio…")}</div>
+    `${htmlCatalogoAtendenteUI("busca-item-pedido-ui")}
     <div class="pedido-catalogo-rodape-ui"><span>Os itens ficam salvos no pedido.</span><button type="button" onclick="fecharJanelaPedidoUI('pedido-catalogo-ui')">Concluir</button></div>`,
   );
   if (conteudo.dataset.carregado) return;
   conteudo.dataset.carregado = "sim";
-  let categoria = "lanches";
-  try {
-    const [docs, { precos, cardapio }] = await Promise.all([
-      buscarCatalogoProdutosAtendenteUI(),
-      programacaoAtendenteUI(),
-    ]);
-    if (!conteudo.isConnected) return;
-    const produtos = [...docs.values()]
-      .map((d) => ({ ...d.data(), id: d.id }))
-      .map((p) => produtoDaDataLojaUI(p, cardapio, precos))
-      .filter(
-        (p) =>
-          p && (p.somenteAtendente ? p.disponivelAtendimento : p.ativo !== false) && !p.esgotado,
-      );
-    produtos.sort(
-      (a, b) =>
-        Number(a.ordem || 0) - Number(b.ordem || 0) ||
-        String(a.nome).localeCompare(String(b.nome), "pt-BR"),
-    );
-    const categorias = conteudo.querySelector(".pedido-categorias-ui");
-    const busca = conteudo.querySelector("input");
-    const renderizar = () => {
-      const termo = normalizarBuscaUI(busca.value);
-      categorias
-        .querySelectorAll("button")
-        .forEach((b) =>
-          b.setAttribute("aria-pressed", String(!termo && b.dataset.categoria === categoria)),
-        );
-      const encontrados = produtos.filter((p) =>
-        termo ? normalizarBuscaUI(p.nome).includes(termo) : p.categoria === categoria,
-      );
-      const lista = conteudo.querySelector(".pedido-catalogo-lista-ui");
-      lista.innerHTML =
-        encontrados
-          .map(
-            (p) =>
-              `<article class="pedido-catalogo-card-ui"><div><strong>${escaparOperacao(p.nome)}</strong><small>${moedaOperacao(tiposCarneProdutoOperacao(p)[0]?.preco ?? p.preco)}</small></div><button type="button" data-produto="${escaparOperacao(p.id)}">Adicionar</button></article>`,
-          )
-          .join("") || "<p>Nenhum item encontrado.</p>";
-      lista.querySelectorAll("button").forEach(
-        (b) =>
-          (b.onclick = async () => {
-            if (contexto === "entrega") indiceItemEntregaEmEdicao = null;
-            else indiceItemRetiradaEmEdicao = null;
-            b.disabled = true;
-            try {
-              await (
-                contexto === "entrega" ? abrirProdutoPedidoEntrega : abrirProdutoPedidoRetirada
-              )(b.dataset.produto);
-            } catch (erro) {
-              mostrarAvisoUI("Não foi possível abrir o item. Tente novamente.");
-            } finally {
-              b.disabled = false;
-            }
-          }),
-      );
-    };
-    for (const [valor, nome] of [
-      ["lanches", "Lanches"],
-      ["combos", "Combos"],
-      ["batatas", "Batatas"],
-      ["bebidas", "Bebidas"],
-    ]) {
-      const botao = document.createElement("button");
-      botao.type = "button";
-      botao.dataset.categoria = valor;
-      botao.textContent = nome;
-      botao.onclick = () => {
-        categoria = valor;
-        busca.value = "";
-        renderizar();
-      };
-      categorias.append(botao);
+  await montarFiltroCatalogoAtendenteUI(conteudo, (_, produtoId) => {
+    if (contexto === "entrega") {
+      indiceItemEntregaEmEdicao = null;
+      return abrirProdutoPedidoEntrega(produtoId);
     }
-    busca.oninput = renderizar;
-    renderizar();
-  } catch (erro) {
-    conteudo.querySelector(".pedido-catalogo-lista-ui").textContent =
-      "Não foi possível carregar. Feche e tente novamente.";
+    indiceItemRetiradaEmEdicao = null;
+    return abrirProdutoPedidoRetirada(produtoId);
+  });
+}
+async function abrirLanchePersonalizadoUI(comandaId, edicao = null) {
+  const conteudo = novaJanelaPedidoUI(
+    "lanche-personalizado-comanda",
+    edicao ? "Editar lanche" : "Criar lanche",
+    `<form class="pedido-lanche-form-ui">
+      <p class="pedido-lanche-pao-ui">Pão incluído <strong>${moedaOperacao(precoPaoLanchePersonalizadoUI)}</strong></p>
+      <div class="pedido-lanche-ingredientes-ui" aria-label="Ingredientes">${htmlCarregandoUI("Carregando ingredientes…")}</div>
+      <label>Observação <textarea name="observacao" rows="2" maxlength="500"></textarea></label>
+      <p class="pedido-lanche-status-ui" role="status"></p>
+      <footer><strong>Total <output>${moedaOperacao(precoPaoLanchePersonalizadoUI)}</output></strong>
+        <button type="submit" disabled>${edicao ? "Salvar lanche" : "Adicionar à comanda"}</button>
+      </footer>
+    </form>`,
+  );
+  if (conteudo.dataset.carregado) return;
+  conteudo.dataset.carregado = "sim";
+  const janela = conteudo.closest("dialog");
+  const form = conteudo.querySelector("form");
+  const botao = form.querySelector("[type=submit]");
+  const lista = form.querySelector(".pedido-lanche-ingredientes-ui");
+  const status = form.querySelector("[role=status]");
+  const quantidades = new Map((edicao?.item.adicionais || []).map((item) => [item.id, item.qtd]));
+  const adicaoId = edicao?.item.adicaoId || db.collection("comandas").doc().id;
+  form.elements.observacao.value = edicao?.item.observacao || "";
+  let ingredientes;
+  try {
+    const snap = await buscarAdicionaisPainelUI();
+    ingredientes = snap.docs
+      .map(adicionalLanchePersonalizadoUI)
+      .filter(Boolean)
+      .sort((a, b) => a.ordem - b.ordem);
+  } catch {
+    lista.textContent = "Não foi possível carregar. Reabra a montagem para tentar novamente.";
+    return;
   }
+  if (!janela.open) return;
+  if ([...quantidades.keys()].some((id) => !ingredientes.some((a) => a.id === id)))
+    status.textContent =
+      "Um ingrediente anterior está indisponível. Revise o lanche antes de salvar.";
+  lista.innerHTML =
+    ingredientes
+      .map(
+        (a, index) => `<article class="pedido-lanche-ingrediente-ui">
+    <div><strong>${escaparOperacao(a.nome)}</strong><small>${moedaOperacao(a.preco)}</small></div>
+    <div class="pedido-lanche-qtd-ui"><button type="button" data-ajuste="-1" data-indice="${index}" aria-label="Diminuir ${escaparOperacao(a.nome)}">−</button>
+    <span data-quantidade="${index}">0</span><button type="button" data-ajuste="1" data-indice="${index}" aria-label="Aumentar ${escaparOperacao(a.nome)}">+</button></div>
+    </article>`,
+      )
+      .join("") || "<p>Nenhum ingrediente disponível.</p>";
+  const selecionados = () =>
+    ingredientes
+      .filter((a) => quantidades.get(a.id) > 0)
+      .map((a) => ({ ...a, qtd: quantidades.get(a.id) }));
+  const atualizar = () => {
+    const itens = selecionados();
+    const centavos =
+      centavosOperacao(precoPaoLanchePersonalizadoUI) +
+      itens.reduce((n, a) => n + centavosOperacao(a.preco) * a.qtd, 0);
+    form.querySelector("output").value = moedaOperacao(centavos / 100);
+    botao.disabled = !itens.length;
+    lista.querySelectorAll("[data-quantidade]").forEach((el, index) => {
+      el.textContent = quantidades.get(ingredientes[index].id) || 0;
+    });
+  };
+  lista.onclick = (evento) => {
+    const controle = evento.target.closest("[data-ajuste]");
+    if (!controle || form.dataset.gravando) return;
+    const { id } = ingredientes[Number(controle.dataset.indice)];
+    const nova = (quantidades.get(id) || 0) + Number(controle.dataset.ajuste);
+    quantidades.set(id, Math.min(99, Math.max(0, nova)));
+    atualizar();
+  };
+  janela.addEventListener("cancel", (evento) => {
+    if (form.dataset.gravando) evento.preventDefault();
+  });
+  form.onsubmit = async (evento) => {
+    evento.preventDefault();
+    if (form.dataset.gravando || comandasGravandoItemUI.has(comandaId) || botao.disabled) return;
+    form.dataset.gravando = "sim";
+    comandasGravandoItemUI.add(comandaId);
+    const controles = janela.querySelectorAll("button");
+    controles.forEach((b) => (b.disabled = true));
+    botao.setAttribute("aria-busy", "true");
+    status.textContent = "Salvando lanche…";
+    try {
+      await salvarItemConfiguradoComandaUI(
+        comandaId,
+        {
+          lanchePersonalizado: true,
+          adicaoId,
+          adicionais: selecionados(),
+          observacao: form.elements.observacao.value,
+        },
+        edicao,
+        () => janela.open,
+      );
+      janela.close("aplicar");
+    } catch (erro) {
+      adicionaisPainelCacheUI = null;
+      status.textContent =
+        erro.message || "Não foi possível salvar. Confira a comanda e tente novamente.";
+    } finally {
+      comandasGravandoItemUI.delete(comandaId);
+      delete form.dataset.gravando;
+      controles.forEach((b) => (b.disabled = false));
+      botao.removeAttribute("aria-busy");
+      atualizar();
+    }
+  };
+  atualizar();
 }
 function obterPainelProdutoPedidoUI() {
   let painel = document.getElementById("pedido-produto-painel-ui");

@@ -579,7 +579,6 @@ function instalarCarregamentoAcoesUI() {
     abrirEnderecosCliente: "Buscando…",
     editarEnderecoCliente: "Abrindo…",
     aplicarCupomDesconto: "Conferindo…",
-    carregarCategoriaProdutos: "Buscando…",
     criarChamadoSuporte: "Enviando…",
     enviarMensagemChamadoCliente: "Enviando…",
   };

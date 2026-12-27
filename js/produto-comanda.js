@@ -391,86 +391,100 @@ function atualizarPrecoProduto() {
     atualizarResumoAdicionaisProdutoUI("area-acrescimos-produto");
 }
 
-async function carregarCategoriaProdutos(comandaId, categoria, manterAberta = false) {
-  const area = document.getElementById("area-produtos-comanda");
-  if (area?.dataset) {
-    if (
-      !manterAberta &&
-      !area.dataset.buscaAtivaUi &&
-      area.dataset.categoriaAtivaUi === categoria
-    ) {
-      area.dataset.categoriaAtivaUi = "";
-      document.getElementById("lista-categoria-produtos").innerHTML = "";
-      return;
-    }
-    area.dataset.categoriaAtivaUi = categoria;
-    area.dataset.buscaAtivaUi = "";
-    const busca = document.getElementById("busca-produto-atendente");
-    if (busca) busca.value = "";
+async function buscarProdutosVisiveisAtendenteUI() {
+  const [catalogo, { cardapio, precos }] = await Promise.all([
+    buscarCatalogoProdutosAtendenteUI(),
+    programacaoAtendenteUI(),
+  ]);
+  return [...catalogo.values()]
+    .map((doc) => produtoDaDataLojaUI({ ...doc.data(), id: doc.id }, cardapio, precos))
+    .filter(
+      (p) => p && (p.somenteAtendente ? p.disponivelAtendimento : p.ativo !== false) && !p.esgotado,
+    )
+    .sort(
+      (a, b) =>
+        Number(a.ordem ?? 999) - Number(b.ordem ?? 999) ||
+        String(a.nome).localeCompare(String(b.nome), "pt-BR"),
+    );
+}
+function produtoCorrespondeBuscaAtendenteUI(produto, categoria, busca) {
+  if (categoria && produto.categoria !== categoria) return false;
+  const palavras = String(busca).trim().split(/\s+/).map(normalizarBuscaUI).filter(Boolean);
+  const nomes = [produto.nome];
+  if (produto.categoria === "combos")
+    nomes.push(
+      produto.descricao || produto.desc,
+      ...(produto.comboComponentes || []).map((item) => item.nome),
+    );
+  const texto = normalizarBuscaUI(nomes.join(" "));
+  return palavras.every((palavra) => texto.includes(palavra));
+}
+function htmlCatalogoAtendenteUI(idBusca) {
+  return `<label class="pedido-busca-ui">Buscar item<input type="search" id="${idBusca}" placeholder="Nome do lanche, combo, bebida…" autocomplete="off"></label>
+    <div class="pedido-categorias-ui" aria-label="Categorias"></div>
+    <div class="pedido-catalogo-lista-ui" aria-live="polite">${htmlCarregandoUI("Carregando cardápio…")}</div>`;
+}
+async function montarFiltroCatalogoAtendenteUI(area, abrirProduto, estado = {}) {
+  const busca = area.querySelector("input[type=search]");
+  const categorias = area.querySelector(".pedido-categorias-ui");
+  const lista = area.querySelector(".pedido-catalogo-lista-ui");
+  busca.value = estado.buscaAtivaUi || "";
+  let produtos;
+  const renderizar = () => {
+    estado.buscaAtivaUi = busca.value;
+    const categoria = estado.categoriaAtivaUi || "";
+    categorias.querySelectorAll("button").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.categoria === categoria));
+    });
+    if (!produtos) return;
+    const encontrados = produtos.filter((p) =>
+      produtoCorrespondeBuscaAtendenteUI(p, categoria, busca.value),
+    );
+    lista.innerHTML =
+      encontrados
+        .map(
+          (p) =>
+            `<article class="pedido-catalogo-card-ui"><div><strong>${escaparOperacao(p.nome)}</strong><small>${moedaOperacao(tiposCarneProdutoOperacao(p)[0]?.preco ?? p.preco)}</small></div><button type="button" data-produto="${escaparOperacao(p.id)}" aria-label="Adicionar ${escaparOperacao(p.nome)}">Adicionar</button></article>`,
+        )
+        .join("") || "<p>Nenhum item encontrado.</p>";
+  };
+  for (const [id, titulo] of [
+    ["lanches", "Lanches"],
+    ["combos", "Combos"],
+    ["batatas", "Batatas"],
+    ["bebidas", "Bebidas"],
+  ]) {
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.dataset.categoria = id;
+    botao.textContent = titulo;
+    botao.onclick = () => {
+      estado.categoriaAtivaUi = estado.categoriaAtivaUi === id ? "" : id;
+      renderizar();
+    };
+    categorias.append(botao);
   }
-  contextoPainelProduto = "comanda";
-
-  const lista = document.getElementById("lista-categoria-produtos");
-
-  lista.innerHTML = htmlCarregandoUI("Carregando produtos…");
-
-  let catalogo, cardapio;
+  busca.oninput = renderizar;
+  lista.onclick = async (evento) => {
+    const botao = evento.target.closest("button[data-produto]");
+    if (!botao || botao.disabled) return;
+    botao.disabled = true;
+    try {
+      await abrirProduto(evento, botao.dataset.produto);
+    } catch {
+      mostrarAvisoUI("Não foi possível abrir o item. Tente novamente.");
+    } finally {
+      botao.disabled = false;
+    }
+  };
+  renderizar();
   try {
-    [catalogo, { cardapio }] = await Promise.all([
-      buscarCatalogoProdutosAtendenteUI(),
-      programacaoAtendenteUI(),
-    ]);
-  } catch (erro) {
-    if (lista.isConnected && area.dataset.categoriaAtivaUi === categoria) {
-      area.dataset.categoriaAtivaUi = "";
-      lista.textContent = "Não foi possível carregar. Toque na categoria para tentar novamente.";
-    }
-    return;
+    produtos = await buscarProdutosVisiveisAtendenteUI();
+    if (lista.isConnected) renderizar();
+  } catch {
+    if (lista.isConnected)
+      lista.textContent = "Não foi possível carregar. Feche e tente novamente.";
   }
-  if (
-    !lista.isConnected ||
-    area.dataset.categoriaAtivaUi !== categoria ||
-    area.dataset.buscaAtivaUi
-  )
-    return;
-
-  let html = "";
-
-  const docs = [...catalogo.values()].sort(
-    (a, b) => Number(a.data().ordem ?? 999) - Number(b.data().ordem ?? 999),
-  );
-  docs.forEach((doc) => {
-    const p = doc.data();
-    if (!produtoDaDataLojaUI({ ...p, id: doc.id }, cardapio)) return;
-
-    if ((p.somenteAtendente ? !p.disponivelAtendimento : !p.ativo) || p.esgotado) return;
-
-    if (p.categoria != categoria) return;
-
-    html += `
-
-<button
-onclick="
-selecionarProdutoCatalogoAtendenteUI(
-event,
-'${comandaId}',
-'${doc.id}'
-)
-"
->
-
-${p.nome}
-
-</button>
-
-<br><br>
-
-`;
-  });
-
-  document.getElementById("resultado-busca-produtos").innerHTML = "";
-
-  lista.innerHTML = html;
 }
 async function montarAdicionaisProduto(produto) {
   if (String(produto.categoria).toLowerCase() === "bebidas" || !produto.permiteAdicionais) {
@@ -907,7 +921,87 @@ async function buscarProdutoParaComandaUI(produtoId) {
   return doc.exists ? produtoAtendenteComPrecoUI(doc) : null;
 }
 
-async function salvarItemConfiguradoComandaUI(comandaId, novoItem, edicao, telaAtual) {
+const precoPaoLanchePersonalizadoUI = 2;
+function adicionalLanchePersonalizadoUI(doc) {
+  const dados = doc.data() || {};
+  const preco = Number(dados.preco);
+  if (
+    !dados.ativo ||
+    dados.esgotado ||
+    typeof dados.nome !== "string" ||
+    !dados.nome.trim() ||
+    normalizarBuscaUI(dados.nome) === "pao" ||
+    dados.preco == null ||
+    !Number.isFinite(preco) ||
+    preco < 0
+  )
+    return null;
+  return {
+    id: doc.id,
+    nome: dados.nome,
+    preco: centavosOperacao(preco) / 100,
+    ordem: Number(dados.ordem || 999),
+  };
+}
+function podeEditarLanchePersonalizadoUI(comanda, index) {
+  return !(comanda.pagamentos || []).some((pagamento) => {
+    const itens = pagamento.itens || [];
+    return (
+      itens.some((item) => Number(item.itemIndex) === index && Number(item.quantidade) > 0) ||
+      (!itens.length && Number(pagamento.valorQuitado ?? pagamento.valor ?? 0) > 0)
+    );
+  });
+}
+async function prepararLanchePersonalizadoComandaUI(t, rascunho, comanda, edicao) {
+  if (edicao && !podeEditarLanchePersonalizadoUI(comanda, edicao.index))
+    throw Error("O lanche já tem pagamento associado e não pode ser alterado.");
+  const ingredientes = rascunho.adicionais;
+  if (
+    !ingredientes?.length ||
+    new Set(ingredientes.map((a) => a.id)).size !== ingredientes.length ||
+    ingredientes.some(
+      (a) =>
+        typeof a.id !== "string" ||
+        !a.id ||
+        a.id.includes("/") ||
+        !Number.isSafeInteger(a.qtd) ||
+        a.qtd < 1 ||
+        a.qtd > 99,
+    )
+  )
+    throw Error("Selecione quantidades válidas para os ingredientes.");
+  const docs = await Promise.all(
+    ingredientes.map((a) => t.get(db.collection("adicionais").doc(a.id))),
+  );
+  const adicionais = docs.map((doc, index) => {
+    const atual = adicionalLanchePersonalizadoUI(doc);
+    if (!atual) throw Error("Um ingrediente ficou indisponível. Reabra a montagem.");
+    if (centavosOperacao(atual.preco) !== centavosOperacao(ingredientes[index].preco))
+      throw Error("O preço de um ingrediente mudou. Reabra a montagem.");
+    return { id: atual.id, nome: atual.nome, preco: atual.preco, qtd: ingredientes[index].qtd };
+  });
+  const precoBase = precoPaoLanchePersonalizadoUI;
+  const precoUnitario =
+    (centavosOperacao(precoBase) +
+      adicionais.reduce((n, a) => n + centavosOperacao(a.preco) * a.qtd, 0)) /
+    100;
+  return {
+    lanchePersonalizado: true,
+    adicaoId: rascunho.adicaoId,
+    nome: "Lanche personalizado",
+    categoria: "lanches",
+    tipo: "",
+    quantidade: 1,
+    precoBase,
+    precoUnitario,
+    subtotal: precoUnitario,
+    adicionais,
+    observacao: String(rascunho.observacao || "")
+      .trim()
+      .slice(0, 500),
+  };
+}
+async function salvarItemConfiguradoComandaUI(comandaId, rascunho, edicao, telaAtual) {
   const ref = db.collection("comandas").doc(comandaId);
   await db.runTransaction(async (t) => {
     const doc = await t.get(ref);
@@ -916,6 +1010,15 @@ async function salvarItemConfiguradoComandaUI(comandaId, novoItem, edicao, telaA
       throw Error("A comanda não está aberta.");
 
     const itens = [...(comanda.itens || [])];
+    if (
+      rascunho.lanchePersonalizado &&
+      !edicao &&
+      itens.some((item) => item.adicaoId === rascunho.adicaoId)
+    )
+      return;
+    const novoItem = rascunho.lanchePersonalizado
+      ? await prepararLanchePersonalizadoComandaUI(t, rascunho, comanda, edicao)
+      : rascunho;
     const patch = { itens };
     if (edicao) {
       const antigo = itens[edicao.index];
