@@ -324,9 +324,11 @@ function aplicarTipoComboOperacao(produto, tipo) {
     descricao,
     desc: descricao,
     comboComponentes: (produto.comboComponentes || []).map((componente) =>
-      componente.categoria === "lanches"
-        ? { ...componente, tipoCarne: escolhido.nome }
-        : { ...componente },
+      tipoCarneComponenteComboLojaUI(
+        componente,
+        escolhido,
+        tiposCarneProdutoOperacao(produto, true)[0]?.valor,
+      ),
     ),
   };
 }
@@ -897,14 +899,17 @@ function itensChapeiroOperacao(itens) {
       .map((c, n) => {
         const nome = c.nome;
         const lanche = c.categoria === "lanches";
+        const fixa = /^(frango|fil[eé]( mignon)?)$/i.test(c.tipoCarne || "") ? c.tipoCarne : "";
         return {
           ...item,
           nome,
           quantidade: quantidade * c.quantidade,
           categoria: c.categoria,
-          tipo: lanche ? item.tipo || "" : "",
-          carne: lanche ? item.carne || "" : "",
-          tipoCarne: lanche ? item.tipoCarne || item.carne || item.tipo || c.tipoCarne || "" : "",
+          tipo: lanche ? fixa || item.tipo || "" : "",
+          carne: lanche ? fixa || item.carne || "" : "",
+          tipoCarne: lanche
+            ? fixa || item.tipoCarne || item.carne || item.tipo || c.tipoCarne || ""
+            : "",
           comboComponentes: [],
           leituraChapeiro: true,
           repeticoesPersonalizacaoChapeiro: quantidade,

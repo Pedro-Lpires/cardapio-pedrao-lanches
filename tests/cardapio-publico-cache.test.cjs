@@ -72,6 +72,8 @@ function requisitar(handler, versao) {
   ]);
   const chamadas = [];
   const ctx = vm.createContext({
+    setTimeout,
+    clearTimeout,
     fetch: async (url) => {
       const versao = new URL(url, "https://loja.exemplo").searchParams.get("v");
       chamadas.push(versao);

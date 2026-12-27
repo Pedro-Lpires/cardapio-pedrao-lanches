@@ -101,6 +101,12 @@ function chaveCarneLojaUI(tipo) {
     .toLowerCase()
     .replace(/^file mignon$/, "file");
 }
+function tipoCarneComponenteComboLojaUI(componente, escolha, tipoBase) {
+  if (!escolha || componente.categoria !== "lanches") return componente;
+  const fixa = chaveCarneLojaUI(componente.tipoCarne);
+  if (["frango", "file"].includes(fixa) && fixa !== tipoBase) return componente;
+  return { ...componente, tipoCarne: escolha.nome };
+}
 function idItemAgendaLojaUI(item) {
   return typeof item === "string" ? item : item?.id;
 }
@@ -206,6 +212,7 @@ if (typeof module !== "undefined")
     turnosCardapioLojaUI,
     variantesCarneLojaUI,
     chaveCarneLojaUI,
+    tipoCarneComponenteComboLojaUI,
     produtoNoCardapioLojaUI,
     varianteNoCardapioLojaUI,
     produtoDaDataLojaUI,

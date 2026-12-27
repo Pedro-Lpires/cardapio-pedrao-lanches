@@ -37,6 +37,8 @@ const inputs = ["Entrega", "Retirada", "Local"].map((value) => {
 let snapshot;
 const ctx = vm.createContext({
   lojaAberta: true,
+  setTimeout: () => 1,
+  clearTimeout() {},
   mostrarAvisoUI() {},
   document: {
     body: { classList: { toggle() {} } },
@@ -49,7 +51,7 @@ const ctx = vm.createContext({
   db: {
     collection: () => ({
       doc: () => ({
-        onSnapshot: (fn) => {
+        onSnapshot: (_, fn) => {
           snapshot = fn;
           return () => {};
         },

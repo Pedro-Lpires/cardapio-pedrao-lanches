@@ -3,12 +3,18 @@
 let estadoLojaPublicaUI = "carregando";
 let pararLojaPublicaUI = null;
 let configLojaPublicaUI = {};
+let lojaConfirmadaPeloServidorUI = false;
+let catalogoConfirmadoLojaUI = "aberta";
+let consultaCatalogoLojaUI;
+let prazoLojaPublicaUI;
+let geracaoLojaPublicaUI = 0;
 function conferirHorarioLojaPublicaUI() {
+  if (!lojaConfirmadaPeloServidorUI) return;
   atualizarTiposPedidoLojaUI();
   if (typeof atualizarPrecosCardapioLojaUI === "function") atualizarPrecosCardapioLojaUI();
   if (typeof atualizarPagamentoSiteUI === "function") atualizarPagamentoSiteUI(configLojaPublicaUI);
   atualizarEstadoLojaPublicaUI(
-    estadoCanalLojaUI(configLojaPublicaUI, "site").aberta ? "aberta" : "fechada",
+    estadoCanalLojaUI(configLojaPublicaUI, "site").aberta ? catalogoConfirmadoLojaUI : "fechada",
   );
 }
 
@@ -118,28 +124,61 @@ async function salvarPedidoLojaAbertaUI(ref, pedido) {
   });
 }
 
+function interromperAcompanhamentoLojaPublicaUI() {
+  geracaoLojaPublicaUI++;
+  clearTimeout(prazoLojaPublicaUI);
+  pararLojaPublicaUI?.();
+  pararLojaPublicaUI = null;
+  lojaConfirmadaPeloServidorUI = false;
+}
 function acompanharLojaPublicaUI() {
   if (pararLojaPublicaUI) return;
+  const geracao = ++geracaoLojaPublicaUI;
+  prazoLojaPublicaUI = setTimeout(() => {
+    if (geracao === geracaoLojaPublicaUI && !lojaConfirmadaPeloServidorUI)
+      atualizarEstadoLojaPublicaUI("indisponivel");
+  }, 8000);
   pararLojaPublicaUI = db
     .collection("config")
     .doc("loja")
     .onSnapshot(
+      { includeMetadataChanges: true },
       (doc) => {
-        configLojaPublicaUI = doc.exists ? doc.data() : {};
+        if (geracao !== geracaoLojaPublicaUI) return;
+        if (doc.metadata?.fromCache) {
+          if (lojaConfirmadaPeloServidorUI) atualizarEstadoLojaPublicaUI("indisponivel");
+          lojaConfirmadaPeloServidorUI = false;
+          return;
+        }
+        clearTimeout(prazoLojaPublicaUI);
+        lojaConfirmadaPeloServidorUI = doc.exists;
+        if (!doc.exists) return atualizarEstadoLojaPublicaUI("indisponivel");
+        configLojaPublicaUI = doc.data();
+        if (typeof atualizarCatalogoSiteUI === "function") {
+          const carga = atualizarCatalogoSiteUI(configLojaPublicaUI.versaoCatalogo);
+          if (carga && carga !== consultaCatalogoLojaUI) {
+            consultaCatalogoLojaUI = carga;
+            catalogoConfirmadoLojaUI = "carregando";
+            void carga.then((confirmado) => {
+              if (consultaCatalogoLojaUI !== carga) return;
+              catalogoConfirmadoLojaUI = confirmado ? "aberta" : "indisponivel";
+              conferirHorarioLojaPublicaUI();
+            });
+          }
+        }
         conferirHorarioLojaPublicaUI();
-        if (typeof atualizarCatalogoSiteUI === "function")
-          atualizarCatalogoSiteUI(configLojaPublicaUI.versaoCatalogo);
         if (typeof atualizarDestaquesLojaUI === "function")
           atualizarDestaquesLojaUI(configLojaPublicaUI);
       },
       () => {
+        if (geracao !== geracaoLojaPublicaUI) return;
+        interromperAcompanhamentoLojaPublicaUI();
         atualizarEstadoLojaPublicaUI("indisponivel");
-        if (typeof atualizarCatalogoSiteUI === "function")
+        if (!consultaCatalogoLojaUI && typeof atualizarCatalogoSiteUI === "function")
           atualizarCatalogoSiteUI("inicial", false);
       },
     );
 }
-
 document.addEventListener("DOMContentLoaded", () => {
   if (!document.getElementById("tela-inicio")) return;
   const faixa = document.createElement("p");
@@ -173,13 +212,19 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("submit", bloquear, true);
   document.addEventListener("beforeinput", bloquear, true);
 });
-window.addEventListener("pagehide", () => {
-  pararLojaPublicaUI?.();
-  pararLojaPublicaUI = null;
+function retomarAcompanhamentoLojaPublicaUI() {
+  if (!document.getElementById("tela-inicio")) return;
+  interromperAcompanhamentoLojaPublicaUI();
+  atualizarEstadoLojaPublicaUI("carregando");
+  acompanharLojaPublicaUI();
+}
+window.addEventListener("pagehide", interromperAcompanhamentoLojaPublicaUI);
+window.addEventListener("offline", () => {
+  if (!document.getElementById("tela-inicio")) return;
+  interromperAcompanhamentoLojaPublicaUI();
+  atualizarEstadoLojaPublicaUI("indisponivel");
 });
+window.addEventListener("online", retomarAcompanhamentoLojaPublicaUI);
 window.addEventListener("pageshow", (evento) => {
-  if (evento.persisted) {
-    atualizarEstadoLojaPublicaUI("carregando");
-    acompanharLojaPublicaUI();
-  }
+  if (evento.persisted) retomarAcompanhamentoLojaPublicaUI();
 });

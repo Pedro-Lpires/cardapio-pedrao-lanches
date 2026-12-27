@@ -24,7 +24,7 @@ const snap = (path) => ({
 const ref = (path) => ({
   path,
   doc: (id) => ref(path + "/" + id),
-  onSnapshot: (sucesso, falha) => {
+  onSnapshot: (_, sucesso, falha) => {
     inscricoes++;
     snapshotLoja = sucesso;
     erroSnapshot = falha;
@@ -35,6 +35,8 @@ const faixa = { setAttribute() {} };
 const ctx = vm.createContext({
   console,
   setInterval: () => 1,
+  setTimeout: () => 2,
+  clearTimeout() {},
   lojaAberta: null,
   mostrarAvisoUI: (texto, personagem) => {
     avisos.push({ texto, personagem });

@@ -6,6 +6,7 @@ const {
   varianteNoCardapioLojaUI,
   variantesCarneLojaUI,
   chaveCarneLojaUI,
+  tipoCarneComponenteComboLojaUI,
 } = require("../../js/loja-regras.js");
 const normalizar = (v) =>
   String(v || "")
@@ -151,10 +152,9 @@ function reconstruirItensPedido(
       qtdLanches = 0;
     if (p.categoria === "combos") {
       componentes = Array.isArray(p.comboComponentes)
-        ? p.comboComponentes.map((c) => ({
-            ...c,
-            ...(c.categoria === "lanches" && escolhido ? { tipoCarne: escolhido.nome } : {}),
-          }))
+        ? p.comboComponentes.map((c) =>
+            tipoCarneComponenteComboLojaUI(c, escolhido, tipos[0]?.valor),
+          )
         : [];
       qtdLanches = Number(
         p.comboQtdLanches ||

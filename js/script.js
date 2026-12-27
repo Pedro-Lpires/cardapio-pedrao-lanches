@@ -1656,7 +1656,7 @@ function atualizarCatalogoSiteUI(versao = "inicial", usarCache = true) {
       if (!dados) {
         const [produtos, adicionais] = await Promise.all(
           ["produtos", "adicionais"].map((c) =>
-            lerComPrazoUI(db.collection(c).where("ativo", "==", true).get()),
+            lerComPrazoUI(db.collection(c).where("ativo", "==", true).get({ source: "server" })),
           ),
         );
         if (cargaCardapioSiteUI !== carga) return;
@@ -1671,14 +1671,16 @@ function atualizarCatalogoSiteUI(versao = "inicial", usarCache = true) {
         else if (!Object.values(adicionaisSelecionados).some((a) => a.qtd > 0))
           montarAdicionais(categoriaProdutoAtual);
       }
+      return true;
     })
     .catch((erro) => {
-      if (cargaCardapioSiteUI !== carga) return;
+      if (cargaCardapioSiteUI !== carga) return false;
       versaoCardapioSiteUI = undefined;
       console.error("Falha ao carregar o cardápio:", erro);
       if (!catalogoBaseLojaUI)
         paginaTemCardapioCliente.innerHTML =
           '<p>Não foi possível carregar o cardápio. Confira sua conexão.</p><button onclick="location.reload()">Tentar novamente</button>';
+      return false;
     });
   cargaCardapioSiteUI = carga;
   return carga;

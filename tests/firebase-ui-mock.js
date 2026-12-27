@@ -891,7 +891,8 @@
         docs.delete(path);
         avisar();
       },
-      onSnapshot: (fn) => {
+      onSnapshot: (opcoes, sucesso) => {
+        const fn = typeof opcoes === "function" ? opcoes : sucesso;
         const o = { path, fn, documento: true };
         ouvintes.push(o);
         queueMicrotask(() => {
