@@ -8,7 +8,7 @@
 @import url("../operacao.css?v=20261102-6");
 @import url("../mobile.css?v=20261025-2");
 @import url("../navegacao.css?v=20261102-4");
-@import url("../componentes.css?v=20261227-1");
+@import url("../componentes.css?v=20261227-3");
 
 .pagamento-andamento-ui {
   width: min(340px, calc(100% - 32px));

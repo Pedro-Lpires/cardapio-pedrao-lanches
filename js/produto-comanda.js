@@ -980,7 +980,8 @@ async function prepararLanchePersonalizadoComandaUI(t, rascunho, comanda, edicao
       throw Error("O preço de um ingrediente mudou. Reabra a montagem.");
     return { id: atual.id, nome: atual.nome, preco: atual.preco, qtd: ingredientes[index].qtd };
   });
-  const precoBase = precoPaoLanchePersonalizadoUI;
+  const comPao = rascunho.comPao === true;
+  const precoBase = comPao ? precoPaoLanchePersonalizadoUI : 0;
   const precoUnitario =
     (centavosOperacao(precoBase) +
       adicionais.reduce((n, a) => n + centavosOperacao(a.preco) * a.qtd, 0)) /
@@ -988,7 +989,8 @@ async function prepararLanchePersonalizadoComandaUI(t, rascunho, comanda, edicao
   return {
     lanchePersonalizado: true,
     adicaoId: rascunho.adicaoId,
-    nome: "Lanche personalizado",
+    nome: comPao ? "Lanche personalizado" : "Lanche personalizado (sem pão)",
+    comPao,
     categoria: "lanches",
     tipo: "",
     quantidade: 1,

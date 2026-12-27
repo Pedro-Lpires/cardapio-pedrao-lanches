@@ -92,11 +92,11 @@ async function abrirLanchePersonalizadoUI(comandaId, edicao = null) {
     "lanche-personalizado-comanda",
     edicao ? "Editar lanche" : "Criar lanche",
     `<form class="pedido-lanche-form-ui">
-      <p class="pedido-lanche-pao-ui">Pão incluído <strong>${moedaOperacao(precoPaoLanchePersonalizadoUI)}</strong></p>
+      <label class="pedido-lanche-pao-ui"><span><input type="checkbox" name="pao" disabled> Incluir pão</span><strong>+ ${moedaOperacao(precoPaoLanchePersonalizadoUI)}</strong></label>
       <div class="pedido-lanche-ingredientes-ui" aria-label="Ingredientes">${htmlCarregandoUI("Carregando ingredientes…")}</div>
       <label>Observação <textarea name="observacao" rows="2" maxlength="500"></textarea></label>
       <p class="pedido-lanche-status-ui" role="status"></p>
-      <footer><strong>Total <output>${moedaOperacao(precoPaoLanchePersonalizadoUI)}</output></strong>
+      <footer><strong>Total <output>${moedaOperacao(0)}</output></strong>
         <button type="submit" disabled>${edicao ? "Salvar lanche" : "Adicionar à comanda"}</button>
       </footer>
     </form>`,
@@ -110,6 +110,8 @@ async function abrirLanchePersonalizadoUI(comandaId, edicao = null) {
   const status = form.querySelector("[role=status]");
   const quantidades = new Map((edicao?.item.adicionais || []).map((item) => [item.id, item.qtd]));
   const adicaoId = edicao?.item.adicaoId || db.collection("comandas").doc().id;
+  const pao = form.elements.pao;
+  pao.checked = !!edicao && edicao.item.comPao !== false;
   form.elements.observacao.value = edicao?.item.observacao || "";
   let ingredientes;
   try {
@@ -143,7 +145,7 @@ async function abrirLanchePersonalizadoUI(comandaId, edicao = null) {
   const atualizar = () => {
     const itens = selecionados();
     const centavos =
-      centavosOperacao(precoPaoLanchePersonalizadoUI) +
+      (pao.checked ? centavosOperacao(precoPaoLanchePersonalizadoUI) : 0) +
       itens.reduce((n, a) => n + centavosOperacao(a.preco) * a.qtd, 0);
     form.querySelector("output").value = moedaOperacao(centavos / 100);
     botao.disabled = !itens.length;
@@ -151,6 +153,8 @@ async function abrirLanchePersonalizadoUI(comandaId, edicao = null) {
       el.textContent = quantidades.get(ingredientes[index].id) || 0;
     });
   };
+  pao.onchange = atualizar;
+  pao.disabled = false;
   lista.onclick = (evento) => {
     const controle = evento.target.closest("[data-ajuste]");
     if (!controle || form.dataset.gravando) return;
@@ -167,7 +171,7 @@ async function abrirLanchePersonalizadoUI(comandaId, edicao = null) {
     if (form.dataset.gravando || comandasGravandoItemUI.has(comandaId) || botao.disabled) return;
     form.dataset.gravando = "sim";
     comandasGravandoItemUI.add(comandaId);
-    const controles = janela.querySelectorAll("button");
+    const controles = janela.querySelectorAll("button, input[name=pao]");
     controles.forEach((b) => (b.disabled = true));
     botao.setAttribute("aria-busy", "true");
     status.textContent = "Salvando lanche…";
@@ -177,6 +181,7 @@ async function abrirLanchePersonalizadoUI(comandaId, edicao = null) {
         {
           lanchePersonalizado: true,
           adicaoId,
+          comPao: pao.checked,
           adicionais: selecionados(),
           observacao: form.elements.observacao.value,
         },
