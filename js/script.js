@@ -53,6 +53,18 @@ let molhosPagosTemp = {
 
 const PRECO_MOLHO_PAGO = 2;
 
+// As miniaturas têm a revisão no nome e ficam no cache sem afetar o catálogo.
+const miniaturasHomeUI = {
+  "images/lanches/hot-dog.webp": "images/home/hot-dog.bee7a2eab15d.webp",
+  "images/lanches/x-tudo.webp": "images/home/x-tudo.d89f44db6eb3.webp",
+  "images/combos/combo-5-artesanal.webp": "images/home/combo-5-artesanal.5ccdd1771d29.webp",
+  "images/combos/combo-3-x-bagunca.webp": "images/home/combo-3-x-bagunca.5ef42e645137.webp",
+  "images/combos/combo-2-file-bagunca.webp": "images/home/combo-2-file-bagunca.c11d38ff4b95.webp",
+  "images/combos/combo-2-x-tudo.webp": "images/home/combo-2-x-tudo.cf97e5a24a23.webp",
+  "images/combos/combo-2-x-bagunca.webp": "images/home/combo-2-x-bagunca.30cf75fa7c9c.webp",
+  "images/combos/combo-2-artesanal.webp": "images/home/combo-2-artesanal.750152af80c4.webp",
+};
+
 function gerarItens(lista, containerId, imagemPadrao) {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -62,7 +74,8 @@ function gerarItens(lista, containerId, imagemPadrao) {
     .filter((item) => !item.somenteAtendente)
     .forEach((item) => {
       window.catalogoProdutosDeliveryUI.set(item.id || item.nome, item);
-      const fotoFinal = item.imagem || item.img || imagemPadrao;
+      const fotoOriginal = resolverImagemProduto(item.imagem || item.img || imagemPadrao);
+      const fotoCard = miniaturasHomeUI[fotoOriginal] || fotoOriginal;
 
       let categoria = "Lanches";
       if (containerId.includes("bebidas")) categoria = "Bebidas";
@@ -75,6 +88,13 @@ function gerarItens(lista, containerId, imagemPadrao) {
 
       const card = document.createElement("div");
       card.classList.add("card");
+      card.tabIndex = 0;
+      card.setAttribute("role", "button");
+      card.addEventListener("keydown", (evento) => {
+        if (evento.repeat || !["Enter", " "].includes(evento.key)) return;
+        evento.preventDefault();
+        card.click();
+      });
 
       if (item.esgotado) {
         card.classList.add("produto-esgotado");
@@ -82,7 +102,7 @@ function gerarItens(lista, containerId, imagemPadrao) {
 
       card.innerHTML = `
     <div class="card-img">
-        <img src="${resolverImagemProduto(fotoFinal)}" alt="${item.nome}" loading="lazy">
+        <img src="${escaparOperacao(fotoCard)}" alt="${escaparOperacao(item.nome)}" loading="lazy" decoding="async">
     </div>
 
     <div class="card-info">
@@ -96,7 +116,16 @@ function gerarItens(lista, containerId, imagemPadrao) {
       imagemCard?.addEventListener(
         "error",
         () => {
-          imagemCard.src = "images/logo-trailer.webp";
+          if (fotoCard === fotoOriginal) {
+            imagemCard.src = "images/logo-trailer.webp";
+            return;
+          }
+          imagemCard.addEventListener(
+            "error",
+            () => (imagemCard.src = "images/logo-trailer.webp"),
+            { once: true },
+          );
+          imagemCard.src = fotoOriginal;
         },
         { once: true },
       );

@@ -5320,6 +5320,37 @@ function fecharPainelPagamento() {
 
   area.innerHTML = "";
 }
+function htmlTotalAPagarAtendenteUI(valor) {
+  const valorFormatado = moedaOperacao(valor);
+  const classe = valorFormatado.length > 12 ? " pagamento-total-extenso-ui" : "";
+  return `<p class="pagamento-total-a-pagar-ui${classe}"><span>Total a pagar</span><strong>${valorFormatado}</strong></p>`;
+}
+
+function htmlFormasPagamentoComandaUI(separado = false) {
+  const nome = separado ? "forma-pagamento-separado" : "forma-pagamento-unica";
+  const alvo = separado ? "area-pagamento-misto-separado" : "area-pagamento-misto";
+  const alternar = separado ? "alternarPagamentoMistoSeparado" : "alternarPagamentoMisto";
+  const formas = ["Dinheiro", "Pix", "Débito", "Crédito"];
+  return `
+    <section class="pagamento-formas-ui" aria-labelledby="titulo-formas-comanda">
+      <div class="pagamento-titulo-forma-ui">
+        <h4 id="titulo-formas-comanda">Forma de pagamento</h4>
+        <button type="button" data-misto-alvo="${alvo}" onclick="${alternar}()">Usar mais de uma forma</button>
+      </div>
+      <div class="pagamento-formas-grade-ui" role="radiogroup" aria-labelledby="titulo-formas-comanda">
+        ${formas
+          .map(
+            (forma) => `
+          <label class="pagamento-forma-opcao-ui">
+            <input type="radio" name="${nome}" value="${forma}" onchange="desativarPagamentoMistoUI('${alvo}')">
+            <span>${forma}</span>
+          </label>`,
+          )
+          .join("")}
+      </div>
+    </section>`;
+}
+
 async function abrirPagamentoTudoJunto(comandaId, preservarCupom = false) {
   const area = document.getElementById("area-fechamento-comanda");
 
@@ -5526,12 +5557,7 @@ ${
 }
 
 
-<p>
-    Total a pagar:
-    <strong>
-        R$ ${total.toFixed(2)}
-    </strong>
-</p>
+${htmlTotalAPagarAtendenteUI(total)}
 
 
 <hr>
@@ -5543,84 +5569,7 @@ ${
 <hr>
 
 
-<h4>
-    Forma de pagamento
-</h4>
-
-
-        <label>
-
-            <input
-                type="radio"
-                name="forma-pagamento-unica" onchange="desativarPagamentoMistoUI('area-pagamento-misto')"
-                value="Dinheiro"
-            >
-
-            💵 Dinheiro
-
-        </label>
-
-
-        <br><br>
-
-
-        <label>
-
-            <input
-                type="radio"
-                name="forma-pagamento-unica" onchange="desativarPagamentoMistoUI('area-pagamento-misto')"
-                value="Pix"
-            >
-
-            📱 Pix
-
-        </label>
-
-
-        <br><br>
-
-
-        <label>
-
-            <input
-                type="radio"
-                name="forma-pagamento-unica" onchange="desativarPagamentoMistoUI('area-pagamento-misto')"
-                value="Débito"
-            >
-
-            💳 Débito
-
-        </label>
-
-
-        <br><br>
-
-
-        <label>
-
-            <input
-                type="radio"
-                name="forma-pagamento-unica" onchange="desativarPagamentoMistoUI('area-pagamento-misto')"
-                value="Crédito"
-            >
-
-            💳 Crédito
-
-        </label>
-
-
-        <br><br>
-
-
-        <button
-            type="button"
-            onclick="
-                alternarPagamentoMisto()
-            "
-        >
-            💳 Usar mais de uma forma
-        </button>
-
+${htmlFormasPagamentoComandaUI()}
 
         <div
             id="area-pagamento-misto"
@@ -7248,95 +7197,13 @@ function abrirFormaPagamentoSeparado(comandaId, total) {
         </h3>
 
 ${htmlCliente}
-        <p>
-            Valor a pagar:
-            <strong>
-                R$ ${Number(total).toFixed(2)}
-            </strong>
-        </p>
+        ${htmlTotalAPagarAtendenteUI(total)}
 
 
         <hr>
 
 
-        <h4>
-            Forma de pagamento
-        </h4>
-
-
-        <label>
-
-            <input
-                type="radio"
-                name="forma-pagamento-separado" onchange="desativarPagamentoMistoUI('area-pagamento-misto-separado')"
-                value="Dinheiro"
-            >
-
-            💵 Dinheiro
-
-        </label>
-
-
-        <br><br>
-
-
-        <label>
-
-            <input
-                type="radio"
-                name="forma-pagamento-separado" onchange="desativarPagamentoMistoUI('area-pagamento-misto-separado')"
-                value="Pix"
-            >
-
-            📱 Pix
-
-        </label>
-
-
-        <br><br>
-
-
-        <label>
-
-            <input
-                type="radio"
-                name="forma-pagamento-separado" onchange="desativarPagamentoMistoUI('area-pagamento-misto-separado')"
-                value="Débito"
-            >
-
-            💳 Débito
-
-        </label>
-
-
-        <br><br>
-
-
-        <label>
-
-            <input
-                type="radio"
-                name="forma-pagamento-separado" onchange="desativarPagamentoMistoUI('area-pagamento-misto-separado')"
-                value="Crédito"
-            >
-
-            💳 Crédito
-
-        </label>
-
-
-        <br><br>
-
-
-        <button
-            type="button"
-            onclick="
-                alternarPagamentoMistoSeparado()
-            "
-        >
-            💳 Usar mais de uma forma
-        </button>
-
+        ${htmlFormasPagamentoComandaUI(true)}
 
         <div
             id="area-pagamento-misto-separado"

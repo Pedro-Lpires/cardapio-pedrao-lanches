@@ -882,6 +882,13 @@ function renderizarCategoriaAutoatendimento(containerId, produtos) {
     // cardápio do delivery.
 
     card.classList.add("card");
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.addEventListener("keydown", (evento) => {
+      if (evento.repeat || !["Enter", " "].includes(evento.key)) return;
+      evento.preventDefault();
+      card.click();
+    });
 
     card.innerHTML = `
 

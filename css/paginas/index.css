@@ -11,3 +11,12 @@
 @import url("../navegacao.css?v=20261102-4");
 @import url("../componentes.css?v=20261217-7");
 @import url("../componentes/suporte-cliente.css?v=20261029-2");
+
+.rodape-copy {
+  color: #949494;
+}
+
+#tela-inicio .card:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
+}

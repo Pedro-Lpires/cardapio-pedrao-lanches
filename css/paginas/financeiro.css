@@ -22,6 +22,9 @@
 #financeiro-conteudo > section + section {
   margin-top: 32px;
 }
+#grafico-financeiro {
+  max-width: 100%;
+}
 .financeiro-agenda > button {
   margin-top: 8px;
 }
